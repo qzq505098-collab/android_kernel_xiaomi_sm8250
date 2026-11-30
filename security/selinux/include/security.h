@@ -308,6 +308,20 @@ int security_context_to_sid(struct selinux_state *state,
 			    const char *scontext, u32 scontext_len,
 			    u32 *out_sid, gfp_t gfp);
 
+#ifdef CONFIG_KSU_SUSFS
+struct policydb;
+bool susfs_save_original_policy_419(struct policydb *policy);
+bool susfs_original_policy_ready_419(void);
+int susfs_security_context_to_sid(struct selinux_state *state,
+				 const char *scontext, u32 scontext_len,
+				 u32 *sid, gfp_t gfp);
+int susfs_security_context_str_to_sid(struct selinux_state *state,
+				     const char *scontext, u32 *sid, gfp_t gfp);
+void susfs_security_compute_av_user(struct selinux_state *state,
+				    u32 ssid, u32 tsid, u16 tclass,
+				    struct av_decision *avd);
+#endif
+
 int security_context_str_to_sid(struct selinux_state *state,
 				const char *scontext, u32 *out_sid, gfp_t gfp);
 

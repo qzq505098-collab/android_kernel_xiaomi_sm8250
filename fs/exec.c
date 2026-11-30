@@ -1731,7 +1731,7 @@ static int exec_binprm(struct linux_binprm *bprm)
 /*
  * sys_execve() executes a new program.
  */
-#ifdef CONFIG_KSU_SUSFS
+#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
 extern struct static_key_true ksu_su_compat_enabled;
 extern struct static_key_true susfs_is_sdcard_android_data_not_decrypted;
 extern bool __ksu_is_allow_uid_for_current(uid_t uid);
@@ -1752,14 +1752,14 @@ static int __do_execve_file(int fd, struct filename *filename,
 	struct files_struct *displaced;
 	int retval;
 
-#ifdef CONFIG_KSU_SUSFS
+#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
 	bool is_su_session = false;
-#endif // #ifdef CONFIG_KSU_SUSFS
+#endif // #if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
 
 	if (IS_ERR(filename))
 		return PTR_ERR(filename);
-#ifdef CONFIG_KSU_SUSFS
-	if (likely(susfs_is_current_proc_no_su()))
+#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
+	if (likely(susfs_is_current_proc_umounted()))
 		goto orig_flow;
 	if (static_branch_likely(&ksu_su_compat_enabled)) {
 		if (static_branch_unlikely(&susfs_is_sdcard_android_data_not_decrypted))
@@ -1911,10 +1911,10 @@ out_unmark:
 	current->fs->in_exec = 0;
 	current->in_execve = 0;
 
-#ifdef CONFIG_KSU_SUSFS
+#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
 	if (unlikely(is_su_session))
 		(void)ksu_handle_post_execveat_sucompat(&fd, &filename, &argv, &envp, &flags, &retval);
-#endif // #ifdef CONFIG_KSU_SUSFS
+#endif // #if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
 
 out_free:
 	free_bprm(bprm);

@@ -69,6 +69,34 @@
 #include "ebitmap.h"
 #include "audit.h"
 
+
+#ifdef CONFIG_KSU_SUSFS
+/*
+ * The database is transferred from the first committed FinaSU transaction.
+ * Readers hold policy_rwlock, which also serializes policy replacement.
+ */
+static struct policydb *susfs_original_policy_419;
+
+bool susfs_save_original_policy_419(struct policydb *policy)
+{
+	lockdep_assert_held(&selinux_state.ss->policy_rwlock);
+	if (susfs_original_policy_419)
+		return false;
+	susfs_original_policy_419 = policy;
+	return true;
+}
+
+bool susfs_original_policy_ready_419(void)
+{
+	bool ready;
+
+	read_lock(&selinux_state.ss->policy_rwlock);
+	ready = susfs_original_policy_419 != NULL;
+	read_unlock(&selinux_state.ss->policy_rwlock);
+	return ready;
+}
+#endif
+
 /* Policy capability names */
 const char *selinux_policycap_names[__POLICYDB_CAPABILITY_MAX] = {
 	"network_peer_controls",
@@ -1585,6 +1613,139 @@ int security_context_str_to_sid(struct selinux_state *state,
 				       sid, gfp);
 }
 
+#ifdef CONFIG_KSU_SUSFS
+void susfs_security_compute_av_user(struct selinux_state *state,
+			      u32 ssid,
+			      u32 tsid,
+			      u16 tclass,
+			      struct av_decision *avd)
+{
+	struct policydb *policydb;
+	struct sidtab *sidtab;
+	struct context *scontext = NULL, *tcontext = NULL;
+
+	read_lock(&state->ss->policy_rwlock);
+	avd_init(state, avd);
+	if (!selinux_initialized(state))
+		goto allow;
+
+	policydb = susfs_original_policy_419 ?: &state->ss->policydb;
+	sidtab = state->ss->sidtab;
+
+	scontext = sidtab_search(sidtab, ssid);
+	if (!scontext || scontext->type > policydb->p_types.nprim) {
+		pr_err("SELinux: %s:  unrecognized SID %d\n",
+		       __func__, ssid);
+		goto out;
+	}
+
+	/* permissive domain? */
+	if (ebitmap_get_bit(&policydb->permissive_map, scontext->type))
+		avd->flags |= AVD_FLAGS_PERMISSIVE;
+
+	tcontext = sidtab_search(sidtab, tsid);
+	if (!tcontext || tcontext->type > policydb->p_types.nprim) {
+		pr_err("SELinux: %s:  unrecognized SID %d\n",
+		       __func__, tsid);
+		goto out;
+	}
+
+	if (unlikely(!tclass)) {
+		if (policydb->allow_unknown)
+			goto allow;
+		goto out;
+	}
+
+	context_struct_compute_av(policydb, scontext, tcontext, tclass, avd,
+				  NULL);
+ out:
+	read_unlock(&state->ss->policy_rwlock);
+	return;
+allow:
+	avd->allowed = 0xffffffff;
+	goto out;
+}
+
+static int susfs_security_context_to_sid_core(struct selinux_state *state,
+					const char *scontext, u32 scontext_len,
+					u32 *sid, u32 def_sid, gfp_t gfp_flags,
+					int force)
+{
+	struct policydb *policydb;
+	struct sidtab *sidtab;
+	char *scontext2, *str = NULL;
+	struct context context;
+	int rc = 0;
+
+	/* An empty security context is never valid. */
+	if (!scontext_len)
+		return -EINVAL;
+
+	/* Copy the string to allow changes and ensure a NUL terminator */
+	scontext2 = kmemdup_nul(scontext, scontext_len, gfp_flags);
+	if (!scontext2)
+		return -ENOMEM;
+
+	if (!selinux_initialized(state)) {
+		int i;
+
+		for (i = 1; i < SECINITSID_NUM; i++) {
+			if (!strcmp(initial_sid_to_string[i], scontext2)) {
+				*sid = i;
+				goto out;
+			}
+		}
+		*sid = SECINITSID_KERNEL;
+		goto out;
+	}
+	*sid = SECSID_NULL;
+
+	if (force) {
+		/* Save another copy for storing in uninterpreted form */
+		rc = -ENOMEM;
+		str = kstrdup(scontext2, gfp_flags);
+		if (!str)
+			goto out;
+	}
+	read_lock(&state->ss->policy_rwlock);
+	policydb = susfs_original_policy_419 ?: &state->ss->policydb;
+	sidtab = state->ss->sidtab;
+	rc = string_to_context_struct(policydb, sidtab, scontext2,
+				      &context, def_sid);
+	if (rc == -EINVAL && force) {
+		context.str = str;
+		context.len = strlen(str) + 1;
+		str = NULL;
+	} else if (rc)
+		goto out_unlock;
+	rc = context_add_hash(policydb, &context);
+	if (!rc)
+		rc = sidtab_context_to_sid(sidtab, &context, sid);
+	context_destroy(&context);
+out_unlock:
+	read_unlock(&state->ss->policy_rwlock);
+out:
+	kfree(scontext2);
+	kfree(str);
+	return rc;
+}
+
+int susfs_security_context_to_sid(struct selinux_state *state,
+				 const char *scontext, u32 scontext_len,
+				 u32 *sid, gfp_t gfp)
+{
+	return susfs_security_context_to_sid_core(state, scontext, scontext_len,
+						 sid, SECSID_NULL, gfp, 0);
+}
+
+int susfs_security_context_str_to_sid(struct selinux_state *state,
+				     const char *scontext, u32 *sid, gfp_t gfp)
+{
+	return susfs_security_context_to_sid(state, scontext, strlen(scontext),
+					    sid, gfp);
+}
+#endif
+
 /**
  * security_context_to_sid_default - Obtain a SID for a given security context,
  * falling back to specified default if needed.
@@ -2141,6 +2302,9 @@ int security_load_policy(struct selinux_state *state, void *data, size_t len)
 	struct policydb *policydb;
 	struct sidtab *oldsidtab, *newsidtab;
 	struct policydb *oldpolicydb, *newpolicydb;
+#ifdef CONFIG_KSU_SUSFS
+	struct policydb *old_query_policy = NULL;
+#endif
 	struct selinux_mapping *oldmapping;
 	struct selinux_map newmap;
 	struct sidtab_convert_params convert_params;
@@ -2258,6 +2422,10 @@ int security_load_policy(struct selinux_state *state, void *data, size_t len)
 
 	/* Install the new policydb and SID table. */
 	write_lock_irq(&state->ss->policy_rwlock);
+#ifdef CONFIG_KSU_SUSFS
+	old_query_policy = susfs_original_policy_419;
+	susfs_original_policy_419 = NULL;
+#endif
 	memcpy(policydb, newpolicydb, sizeof(*policydb));
 	state->ss->sidtab = newsidtab;
 	security_load_policycaps(state);
@@ -2268,6 +2436,12 @@ int security_load_policy(struct selinux_state *state, void *data, size_t len)
 	write_unlock_irq(&state->ss->policy_rwlock);
 
 	/* Free the old policydb and SID table. */
+#ifdef CONFIG_KSU_SUSFS
+	if (old_query_policy) {
+		policydb_destroy(old_query_policy);
+		kfree(old_query_policy);
+	}
+#endif
 	policydb_destroy(oldpolicydb);
 	sidtab_destroy(oldsidtab);
 	kfree(oldsidtab);

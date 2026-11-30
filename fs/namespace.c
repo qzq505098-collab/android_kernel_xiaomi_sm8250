@@ -1956,6 +1956,34 @@ out:
 	return retval;
 }
 
+#ifdef CONFIG_KSU_LEGACY_419
+int path_umount(struct path *path, int flags);
+int path_umount(struct path *path, int flags)
+{
+	struct mount *mnt = real_mount(path->mnt);
+	int ret = -EINVAL;
+
+	if (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
+		goto out;
+	if (!may_mount()) {
+		ret = -EPERM;
+		goto out;
+	}
+	if (path->dentry != path->mnt->mnt_root || !check_mnt(mnt) ||
+	    (mnt->mnt.mnt_flags & MNT_LOCKED))
+		goto out;
+	if ((flags & MNT_FORCE) && !capable(CAP_SYS_ADMIN)) {
+		ret = -EPERM;
+		goto out;
+	}
+	ret = do_umount(mnt, flags);
+out:
+	dput(path->dentry);
+	mntput_no_expire(mnt);
+	return ret;
+}
+#endif
+
 SYSCALL_DEFINE2(umount, char __user *, name, int, flags)
 {
 	return ksys_umount(name, flags);
@@ -3106,6 +3134,20 @@ char *copy_mount_string(const void __user *data)
  * Therefore, if this magic number is present, it carries no information
  * and must be discarded.
  */
+#ifdef CONFIG_KSU_LEGACY_419
+int ksu_legacy_make_mount_private(struct path *path);
+int ksu_legacy_make_mount_private(struct path *path)
+{
+	int ret = security_sb_mount(NULL, path, NULL, MS_PRIVATE | MS_REC, NULL);
+
+	if (ret)
+		return ret;
+	if (!may_mount())
+		return -EPERM;
+	return do_change_type(path, MS_PRIVATE | MS_REC);
+}
+#endif
+
 long do_mount(const char *dev_name, const char __user *dir_name,
 		const char *type_page, unsigned long flags, void *data_page)
 {
