@@ -57,7 +57,7 @@
   "source_binary_match": "Git revision and kernel maintenance suffix matched; a byte-identical rebuild is not claimed.",
   "integration_files": {
     "build_kernel.sh": "2c2ecad478546495ed23ce724a3ce30b136f06f0baade18ad0c035cc6d7bc433",
-    "scripts/build-kernel.patch": "8a0f23e8f8adb0a303e809c7ec830cde0e479468aa9ae5d92795bb9d2d4ed46b",
+    "scripts/build-kernel.patch": "4d150a3e6d51e82df1ddfa3edd78b70d0309c14958a2c6c3260693ae76fa3a26",
     "scripts/finasu-4.19-arm64-blocks.patch": "35b539e14876c980034797f0a220c721d5e6ca830a26e673f3f9084ac29e5021",
     "scripts/finasu-4.19-port.patch": "6ee3ba7ac6b521c035e4a06e1ba7320223948e9c7d3d5046202abfed643d99f3",
     "scripts/finasu-4.19-seccomp-field.patch": "afbf68a4687012d9c313e451d53a60b28e94359930c9939ac3a49e9ef4ee0f5a",
@@ -74,18 +74,51 @@
   },
   "susfs_source_commit": "6205b1e5c24710b3b07505a2e6984dbba7dcf6a6",
   "validation": {
-    "source_patch_stack": "passed",
+    "source_patch_stack": "passed on pinned FinaSU v1.8.1 and ROM kernel source",
     "build_script_syntax": "passed",
     "workflow_lint": "passed",
     "official_manager_signature": "passed",
     "full_kernel_build": "passed",
-    "device_flash_and_boot": "r1 boot passed; root shell failed due to blocked seccomp driver install; r2 pending",
-    "recovery_device_rom_dry_run": "passed in actual TWRP ZIP flow; no partition changes",
-    "final_installer_rebuild": "r1 passed actual TWRP flash and partition readback",
-    "root_shell": "r2 seccomp handshake fix pending build and device verification"
+    "zip_integrity_and_installer": "passed",
+    "linked_symbols_and_actual_build_config": "passed",
+    "twrp_full_zip_install": "passed",
+    "partition_payload_readback": "passed",
+    "original_ramdisk_contents_preserved": true,
+    "device_flash_and_boot": "passed on Redmi K30 Pro Zoom Edition / OS4.0.1.0.XJKCNXM",
+    "manager_driver_and_root_shell": "passed with official FinaSU v1.8.1",
+    "susfs_provider": "v2.4.0 Built-In recognized",
+    "selinux": "Enforcing",
+    "selinux_query_toggle_and_app_effect": "not tested",
+    "optional_priority_uid_filter": "disabled"
   },
   "build_provenance": {
-    "last_successful_kernel_run": 46435447201,
-    "last_successful_kernel_commit": "7e73404107c3b07e0cf99de48ddb9bfcd358c46e"
+    "source_commit": "58fa1c47b516403d0d8be4489b7f45e4f38d2e32",
+    "run_id": 46446743338,
+    "run_url": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46446743338",
+    "final_package": {
+      "name": "APTKernel_lmi_HyperOS-OS4.0.1.0_cip137_FinaSU-v1.8.1_SUSFS-v2.4.0_rom401-r2_AnyKernel3.zip",
+      "size": 23867191,
+      "sha256": "6d52e9f86181c93fee0ca28b43692f20612a2bf9e573fc63d727cd69d56e7419",
+      "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-rom401-r2",
+      "payload": {
+        "Image": {
+          "size": 47327248,
+          "sha256": "d7418bd65c70aa0f5e2bd0ba043caafaf322e57b73dadd35ee05f407eb0a3b67"
+        },
+        "dtb": {
+          "size": 1632967,
+          "sha256": "2060ad36a4405e12b8b049a8446571dfa8611d9d2789913e178878c71f58f301"
+        },
+        "dtbo.img": {
+          "size": 474528,
+          "sha256": "40215118dd8a39ee6f279fb1771e3713711379f60ab03bd7ae2234ba0df294a3"
+        }
+      },
+      "build_run": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46446743338",
+      "configuration_and_linked_symbols": "passed",
+      "zip_integrity_and_installer": "passed"
+    },
+    "twrp": "3.7.1_12-RedmiK30ProZoomEdition_v9.2_A15",
+    "kernel_config_sha256": "3cb5d09751289ae5354c39442dc05cbc565213204218e8d16e38246a7af7b993"
   }
 }

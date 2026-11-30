@@ -13,7 +13,7 @@
 目标版本名：
 
 ```text
-4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-rom401-r1
+4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-rom401-r2
 ```
 
 ## 提取与源码对应
@@ -29,6 +29,7 @@
 - 保留此前的 ARM64 section 块映射地址转换修复，以及 4.19 SELinux 原始策略快照和 context / access 查询路径。
 - 适配 FinaSU v1.8.1 新增的构建探测，保留上游的 SELinux 能力检测代码。4.19 使用独立查询适配路径，不将新版面向其他内核的运行时回退视为已经完成实机验证。
 - AnyKernel 使用包内静态工具和 Recovery 属性快照，将属性读取脚本作为独立文件随包提供，并显式用 Busybox 执行；保留 Recovery 动态库环境，避免通用 APEX loop 挂载阻塞。
+- 修复 4.19 无 seccomp allow cache 时管理器子进程无法取得驱动句柄的问题：只允许通过现有 Root 授权检查的原生 ARM64 FinaSU 驱动安装握手；其他系统调用保持原有过滤。
 - 支持 lmi / lmipro 白名单和 `miproduct_*` HyperOS 构建类型。
 
 ## 编译
@@ -70,6 +71,16 @@ bash build_kernel.sh lmi finasu-susfs miui
 
 ## 验证边界
 
-发布前需完成内核完整编译、链接符号和 ZIP 完整性检查。实机刷写及启动结果会在 Release 中单独列出。
+已完成固定源码的补丁组合、构建脚本语法、工作流和官方管理器签名检查。
+
+- [完整编译及产物校验](https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46446743338)通过，二进制来自源码提交 `58fa1c47b516403d0d8be4489b7f45e4f38d2e32`；发布标签另包含最终文档和校验记录。
+- 使用 TWRP `3.7.1_12-RedmiK30ProZoomEdition_v9.2_A15` 实际完整刷入最终 ZIP，lmi 设备及 HyperOS 类型识别通过，无 APEX 挂载阻塞。
+- 分区回读的 Image / dtb 与发布 ZIP 完全一致，dtbo 写入数据一致，原 ramdisk 解压内容保留。
+- 当前 Redmi K30 Pro Zoom Edition 已正常启动 `OS4.0.1.0.XJKCNXM`，运行本版 `rom401-r2`，SELinux 为 Enforcing。
+- 官方 FinaSU v1.8.1 已识别内置驱动和 Tracepoint 后端，Root Shell 验证通过，SUSFS v2.4.0 Built-In 识别通过。
+
+SELinux 查询开关切换及具体应用中的隐藏效果尚未验证。
+
+完整对比记录见 [ROM401-CHANGELOG.md](ROM401-CHANGELOG.md)。
 
 SUSFS 可选的 priority UID filter 保持关闭。SELinux 查询开关的切换及具体应用中的隐藏效果尚未验证。刷写前备份当前 boot / dtbo，管理器使用官方 FinaSU v1.8.1。

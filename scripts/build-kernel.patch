@@ -59,7 +59,7 @@ diff --git a/build_kernel.sh b/build_kernel.sh
  
  # ==========================================
  # KernelSU Setup
-@@ -80,6 +103,50 @@
+@@ -80,6 +103,52 @@
      echo "[+] KernelSU setup finished."
  fi
  
@@ -74,7 +74,7 @@ diff --git a/build_kernel.sh b/build_kernel.sh
 +        git apply "$KERNEL_DIR/scripts/lmi-rom401-cip137.patch"
 +    fi
 +    grep -qx -- "-${CIP_RELEASE}" localversion-cip
-+    FINASU_BUILD_REVISION=rom401-r1
++    FINASU_BUILD_REVISION=rom401-r2
 +    # Retain the actual CIP level; record stable-tracking provenance in the source pins.
 +    # Keep the runtime release name specific to this lmi integration.
 +    for version_file in localversion-st; do
@@ -104,13 +104,15 @@ diff --git a/build_kernel.sh b/build_kernel.sh
 +        git -C FinaSU apply "$KERNEL_DIR/scripts/finasu-4.19-selinux-query.patch"
 +    fi
 +    git -C FinaSU apply "$KERNEL_DIR/scripts/finasu-4.19-seccomp-field.patch"
++    apply_kernel_patch "$KERNEL_DIR/scripts/lmi-4.19-seccomp-install.patch"
++    git -C FinaSU apply "$KERNEL_DIR/scripts/finasu-4.19-seccomp-install.patch"
 +    sh FinaSU/kernel/setup.sh --dir "$KERNEL_DIR/FinaSU"
 +fi
 +
  # ==========================================
  # Baseband-guard Setup
  # ==========================================
-@@ -87,7 +154,14 @@
+@@ -87,7 +156,14 @@
  echo " [*] Initializing Baseband-guard Setup"
  echo "==========================================="
  echo "[*] Downloading and running Baseband-guard remote setup script..."
@@ -126,7 +128,7 @@ diff --git a/build_kernel.sh b/build_kernel.sh
  
  echo "[*] Patching security/Kconfig for baseband_guard..."
  sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' security/Kconfig
-@@ -102,10 +176,19 @@
+@@ -102,10 +178,19 @@
  echo "==========================================="
  rm -rf anykernel
  echo "[*] Cloning AnyKernel3..."
@@ -147,7 +149,7 @@ diff --git a/build_kernel.sh b/build_kernel.sh
  echo "[*] AnyKernel3 adjusted successfully."
  echo "==========================================="
  
-@@ -136,6 +219,15 @@
+@@ -136,6 +221,15 @@
      echo "[*] Cleaning ${OUT_DIR}..."
      rm -rf "${OUT_DIR}"
      mkdir -p "${OUT_DIR}"
@@ -163,7 +165,7 @@ diff --git a/build_kernel.sh b/build_kernel.sh
  
      local DTS_SOURCE="arch/arm64/boot/dts/vendor/qcom"
      local DTS_BACKUP=".dts.bak.${OS_TYPE}"
-@@ -211,6 +303,18 @@
+@@ -211,6 +305,18 @@
              -e KSU \
              -e THREAD_INFO_IN_TASK \
              -e KSU_SUSFS
@@ -182,7 +184,7 @@ diff --git a/build_kernel.sh b/build_kernel.sh
      fi
  
      # 3. MIUI configurations
-@@ -267,7 +371,31 @@
+@@ -267,7 +373,31 @@
      # Compilation
      # ----------------------------------------------------
      echo "[*] Building kernel..."
@@ -215,7 +217,7 @@ diff --git a/build_kernel.sh b/build_kernel.sh
  
      # Restore DTS backup for MIUI
      if [ "$OS_TYPE" == "miui" ]; then
-@@ -297,6 +425,11 @@
+@@ -297,6 +427,11 @@
          local KSU_ZIP_STR="NoKernelSU"
          if [ "$ENABLE_KSU" -eq 1 ]; then
              KSU_ZIP_STR="ReSukiSU-SuSFS"
