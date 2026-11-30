@@ -68,8 +68,8 @@ jobs:
         run: |
           ccache --max-size 2G
           bash build_kernel.sh lmi finasu-susfs miui
-          grep -qx '4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-rom401-r1' out_miui/include/config/kernel.release
-          for symbol in kernelsu_init susfs_init susfs_security_context_to_sid susfs_security_compute_av_user ksu_selinux_hide_init; do
+          grep -qx '4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-rom401-r2' out_miui/include/config/kernel.release
+          for symbol in kernelsu_init susfs_init susfs_security_context_to_sid susfs_security_compute_av_user ksu_selinux_hide_init ksu_seccomp_allow_driver_install; do
             grep -Eq " [tT] ${symbol}$" out_miui/System.map
           done
           packages=(APTKernel_MIUI_lmi_FinaSU-*-SUSFS-*.zip)

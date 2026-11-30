@@ -114,7 +114,7 @@ if [ "$ENABLE_FINASU" -eq 1 ]; then
         git apply "$KERNEL_DIR/scripts/lmi-rom401-cip137.patch"
     fi
     grep -qx -- "-${CIP_RELEASE}" localversion-cip
-    FINASU_BUILD_REVISION=rom401-r1
+    FINASU_BUILD_REVISION=rom401-r2
     # Retain the actual CIP level; record stable-tracking provenance in the source pins.
     # Keep the runtime release name specific to this lmi integration.
     for version_file in localversion-st; do
@@ -144,6 +144,8 @@ if [ "$ENABLE_FINASU" -eq 1 ]; then
         git -C FinaSU apply "$KERNEL_DIR/scripts/finasu-4.19-selinux-query.patch"
     fi
     git -C FinaSU apply "$KERNEL_DIR/scripts/finasu-4.19-seccomp-field.patch"
+    apply_kernel_patch "$KERNEL_DIR/scripts/lmi-4.19-seccomp-install.patch"
+    git -C FinaSU apply "$KERNEL_DIR/scripts/finasu-4.19-seccomp-install.patch"
     sh FinaSU/kernel/setup.sh --dir "$KERNEL_DIR/FinaSU"
 fi
 

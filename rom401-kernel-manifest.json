@@ -53,10 +53,10 @@
     "manager_certificate_sha256": "2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458"
   },
   "susfs_version": "v2.4.0",
-  "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-rom401-r1",
+  "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-rom401-r2",
   "source_binary_match": "Git revision and kernel maintenance suffix matched; a byte-identical rebuild is not claimed.",
   "integration_files": {
-    "build_kernel.sh": "50f867af3fa6ef6cc258c5bdcfd3f3ef0d6dc2ec43a434f3452d2495d84b4461",
+    "build_kernel.sh": "2c2ecad478546495ed23ce724a3ce30b136f06f0baade18ad0c035cc6d7bc433",
     "scripts/build-kernel.patch": "8a0f23e8f8adb0a303e809c7ec830cde0e479468aa9ae5d92795bb9d2d4ed46b",
     "scripts/finasu-4.19-arm64-blocks.patch": "35b539e14876c980034797f0a220c721d5e6ca830a26e673f3f9084ac29e5021",
     "scripts/finasu-4.19-port.patch": "6ee3ba7ac6b521c035e4a06e1ba7320223948e9c7d3d5046202abfed643d99f3",
@@ -68,7 +68,9 @@
     "scripts/lmi-4.19-selinux-query.patch": "3ae163bfff71e492440035f3a597f6fae2d36cd7f33c1aa9a1756abd132d2bd5",
     "scripts/lmi-4.19-susfs-kernel.patch": "e4fed1bf29163ea0c9a44cdd6dde0fc710fd7d744fdf9f339a992fbeb2a38872",
     "scripts/lmi-rom401-cip137.patch": "818db6c834e61f8257f1a893ff2391f323fd834e6e728d7ac7e4a9a5cb6a403d",
-    "scripts/fix-lmi-installer.py": "eb42c25cb475857eac6870eccf5e62ec8ca1d1cab0a553e8650a49b64c97968f"
+    "scripts/fix-lmi-installer.py": "eb42c25cb475857eac6870eccf5e62ec8ca1d1cab0a553e8650a49b64c97968f",
+    "scripts/finasu-4.19-seccomp-install.patch": "a359367b6351b519bf9d03e3108bc6a4658b6d65b24557ccb1e38c9b8ace8a9a",
+    "scripts/lmi-4.19-seccomp-install.patch": "f5ff7b86d02a46cfd74f52d2e6c7cb75211192ead2518e25d2cea16e7b127b51"
   },
   "susfs_source_commit": "6205b1e5c24710b3b07505a2e6984dbba7dcf6a6",
   "validation": {
@@ -77,9 +79,10 @@
     "workflow_lint": "passed",
     "official_manager_signature": "passed",
     "full_kernel_build": "passed",
-    "device_flash_and_boot": "pending",
+    "device_flash_and_boot": "r1 boot passed; root shell failed due to blocked seccomp driver install; r2 pending",
     "recovery_device_rom_dry_run": "passed in actual TWRP ZIP flow; no partition changes",
-    "final_installer_rebuild": "pending"
+    "final_installer_rebuild": "r1 passed actual TWRP flash and partition readback",
+    "root_shell": "r2 seccomp handshake fix pending build and device verification"
   },
   "build_provenance": {
     "last_successful_kernel_run": 46435447201,

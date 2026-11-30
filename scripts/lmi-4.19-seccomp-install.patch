@@ -1,0 +1,34 @@
+diff --git a/kernel/seccomp.c b/kernel/seccomp.c
+--- a/kernel/seccomp.c
++++ b/kernel/seccomp.c
+@@ -27,6 +27,10 @@
+ #include <linux/slab.h>
+ #include <linux/syscalls.h>
+ #include <linux/sysctl.h>
++
++#if defined(CONFIG_KSU) && defined(CONFIG_KSU_LEGACY_419)
++extern bool ksu_seccomp_allow_driver_install(const struct seccomp_data *sd);
++#endif
+ 
+ /* Not exposed in headers: strictly internal use only. */
+ #define SECCOMP_MODE_DEAD	(SECCOMP_MODE_FILTER + 1)
+@@ -800,6 +804,19 @@
+ 		__secure_computing_strict(this_syscall);  /* may call do_exit */
+ 		return 0;
+ 	case SECCOMP_MODE_FILTER:
++#if defined(CONFIG_KSU) && defined(CONFIG_KSU_LEGACY_419)
++		/* 4.19 has no allow cache: admit only an authorized KSU handshake. */
++		if (unlikely(this_syscall == __NR_reboot)) {
++			struct seccomp_data install_sd;
++
++			if (!sd) {
++				populate_seccomp_data(&install_sd);
++				sd = &install_sd;
++			}
++			if (ksu_seccomp_allow_driver_install(sd))
++				return 0;
++		}
++#endif
+ 		return __seccomp_filter(this_syscall, sd, false);
+ 	/* Surviving SECCOMP_RET_KILL_* must be proactively impossible. */
+ 	case SECCOMP_MODE_DEAD:
