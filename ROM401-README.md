@@ -20,7 +20,7 @@
 
 已从指定 ROM 提取原始 boot、kernel Image、ramdisk、dtb、dtbo，并记录 SHA-256。原始镜像保留在本地；公开仓库中的 `rom401-kernel-manifest.json` 保存校验值和源码依据。
 
-原始内核报告 `4.19.325-cip136-st20-perf-gc17f7e074757`，对应源码提交中的维护后缀也为 CIP136 / st20。镜像内嵌配置的版本后缀为 `-IMMENSITY-X`，与实际运行版本字符串不同，因此它不能作为精确实际构建配置的证明。本分支使用对应源码的 `lmi_defconfig` 和 MIUI 构建选项，不声称与 ROM 原始镜像逐字节一致。
+原始内核报告 `4.19.325-cip136-st20-perf-gc17f7e074757`，对应源码提交中的维护后缀也为 CIP136 / st20。镜像内嵌配置的版本后缀为 `-IMMENSITY-X`，与实际运行版本字符串不同。该源码的 `kernel/Makefile` 使用 stock defconfig 生成内嵌配置，编译校验使用 Actions 保存的实际 `.config`。本分支使用对应源码的 `lmi_defconfig` 和 MIUI 构建选项，不声称与 ROM 原始镜像逐字节一致。
 
 ## 集成内容
 
@@ -28,7 +28,7 @@
 - 将该源码的 SUSFS 从 v2.3.0 适配到 v2.4.0，隔离旧 ReSukiSU 手工钩子与 FinaSU Tracepoint 后端的重复接入。
 - 保留此前的 ARM64 section 块映射地址转换修复，以及 4.19 SELinux 原始策略快照和 context / access 查询路径。
 - 适配 FinaSU v1.8.1 新增的构建探测，保留上游的 SELinux 能力检测代码。4.19 使用独立查询适配路径，不将新版面向其他内核的运行时回退视为已经完成实机验证。
-- AnyKernel 使用包内静态工具和 Recovery 属性快照，保留 Recovery 动态库环境，避免通用 APEX loop 挂载阻塞。
+- AnyKernel 使用包内静态工具和 Recovery 属性快照，将属性读取脚本作为独立文件随包提供，并显式用 Busybox 执行；保留 Recovery 动态库环境，避免通用 APEX loop 挂载阻塞。
 - 支持 lmi / lmipro 白名单和 `miproduct_*` HyperOS 构建类型。
 
 ## 编译

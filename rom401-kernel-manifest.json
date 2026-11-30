@@ -68,7 +68,7 @@
     "scripts/lmi-4.19-selinux-query.patch": "3ae163bfff71e492440035f3a597f6fae2d36cd7f33c1aa9a1756abd132d2bd5",
     "scripts/lmi-4.19-susfs-kernel.patch": "e4fed1bf29163ea0c9a44cdd6dde0fc710fd7d744fdf9f339a992fbeb2a38872",
     "scripts/lmi-rom401-cip137.patch": "818db6c834e61f8257f1a893ff2391f323fd834e6e728d7ac7e4a9a5cb6a403d",
-    "scripts/fix-lmi-installer.py": "eec3ea7cd1a44c0d951c6fc16c5030d8a6d84f362e9df227f534d47faa03fd41"
+    "scripts/fix-lmi-installer.py": "eb42c25cb475857eac6870eccf5e62ec8ca1d1cab0a553e8650a49b64c97968f"
   },
   "susfs_source_commit": "6205b1e5c24710b3b07505a2e6984dbba7dcf6a6",
   "validation": {
@@ -76,7 +76,13 @@
     "build_script_syntax": "passed",
     "workflow_lint": "passed",
     "official_manager_signature": "passed",
-    "full_kernel_build": "retry after seccomp field compatibility fix",
-    "device_flash_and_boot": "pending"
+    "full_kernel_build": "passed",
+    "device_flash_and_boot": "pending",
+    "recovery_device_rom_dry_run": "passed in actual TWRP ZIP flow; no partition changes",
+    "final_installer_rebuild": "pending"
+  },
+  "build_provenance": {
+    "last_successful_kernel_run": 46435447201,
+    "last_successful_kernel_commit": "7e73404107c3b07e0cf99de48ddb9bfcd358c46e"
   }
 }

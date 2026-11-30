@@ -35,13 +35,27 @@ RECOVERY_ENVIRONMENT = r"""setup_env() {
   OLD_LD_PRE=$LD_PRELOAD;
   OLD_LD_CFG=$LD_CONFIG_FILE;
   PATH="$OLD_PATH" getprop > "$AKHOME/recovery.properties" 2>/dev/null;
-  printf '#!%s/tools/busybox sh\n' "$AKHOME" > "$AKHOME/tools/getprop";
-  cat >> "$AKHOME/tools/getprop" <<'AK3_RECOVERY_GETPROP'
+  [ -f "$AKHOME/tools/getprop.sh" ] || abort "Recovery property helper missing";
+  printf '#!%s/tools/busybox sh\nexec "%s/tools/busybox" sh "%s/tools/getprop.sh" "$@"\n' "$AKHOME" "$AKHOME" "$AKHOME" > "$AKHOME/tools/getprop";
+  chmod 755 "$AKHOME/tools/getprop";
+  hash -r;
+  mount -o bind /dev/urandom /dev/random;
+  if [ -L /etc ]; then
+    setup_mountpoint /etc;
+    cp -af /etc_link/* /etc;
+    sed -i 's; / ; /system_root ;' /etc/fstab;
+  fi;
+  umount_all;
+  mount_all;
+}
+"""
+
+RECOVERY_GETPROP = r"""AKHOME="${0%/tools/getprop.sh}";
 if [ -z "$1" ]; then
-  cat "$AKHOME/recovery.properties";
+  "$AKHOME/tools/busybox" cat "$AKHOME/recovery.properties";
   exit 0;
 fi;
-value=$(awk -v key="$1" '
+value=$("$AKHOME/tools/busybox" awk -v key="$1" '
   BEGIN { prefix = "[" key "]: [" }
   index($0, prefix) == 1 {
     value = substr($0, length(prefix) + 1);
@@ -57,7 +71,7 @@ fi;
 for directory in / /system_root/system /system_root /system /vendor /product /product/etc /system_ext/etc /odm/etc; do
   for name in default.prop build.prop; do
     [ -f "$directory/$name" ] || continue;
-    value=$(awk -v key="$1" '
+    value=$("$AKHOME/tools/busybox" awk -v key="$1" '
       index($0, key "=") == 1 {
         print substr($0, length(key) + 2);
         exit;
@@ -70,18 +84,6 @@ for directory in / /system_root/system /system_root /system /vendor /product /pr
   done;
 done;
 printf '%s\n' "$2";
-AK3_RECOVERY_GETPROP
-  chmod 755 "$AKHOME/tools/getprop";
-  hash -r;
-  mount -o bind /dev/urandom /dev/random;
-  if [ -L /etc ]; then
-    setup_mountpoint /etc;
-    cp -af /etc_link/* /etc;
-    sed -i 's; / ; /system_root ;' /etc/fstab;
-  fi;
-  umount_all;
-  mount_all;
-}
 """
 
 def update_recovery_environment(contents: bytes) -> bytes:
@@ -131,3 +133,4 @@ updated_installer = update_recovery_environment(update_installer(installer.read_
 updated_properties = update_rom_detection(update_properties(properties.read_bytes()))
 installer.write_bytes(updated_installer)
 properties.write_bytes(updated_properties)
+(target / "tools/getprop.sh").write_bytes(RECOVERY_GETPROP.encode("utf-8"))
