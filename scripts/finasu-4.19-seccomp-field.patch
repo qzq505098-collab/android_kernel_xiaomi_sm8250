@@ -1,0 +1,28 @@
+diff --git a/kernel/policy/app_profile.c b/kernel/policy/app_profile.c
+--- a/kernel/policy/app_profile.c
++++ b/kernel/policy/app_profile.c
+@@ -101,7 +101,9 @@
+ 
+     current->seccomp.mode = 0;
+     current->seccomp.filter = NULL;
++#if !defined(CONFIG_KSU_LEGACY_419) || defined(KSU_HAS_SECCOMP_FILTER_COUNT)
+     atomic_set(&current->seccomp.filter_count, 0);
++#endif
+     spin_unlock_irq(&current->sighand->siglock);
+ 
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 11, 0)
+diff --git a/kernel/Kbuild b/kernel/Kbuild
+--- a/kernel/Kbuild
++++ b/kernel/Kbuild
+@@ -323,3 +323,11 @@
+ ccflags-y += -Wno-declaration-after-statement -Wno-unused-function
+ 
+ # Keep a new line here!! Because someone may append config
++
++# Android 4.19 trees differ in whether this seccomp backport is present.
++ifeq ($(CONFIG_KSU_LEGACY_419),y)
++KSU_SECCOMP_FILTER_COUNT := $(shell grep -Eq '^[[:space:]]*atomic_t[[:space:]]+filter_count;' $(srctree)/include/linux/seccomp.h && echo y)
++ifeq ($(KSU_SECCOMP_FILTER_COUNT),y)
++ccflags-y += -DKSU_HAS_SECCOMP_FILTER_COUNT=1
++endif
++endif

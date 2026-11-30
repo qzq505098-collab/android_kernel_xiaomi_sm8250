@@ -56,10 +56,11 @@
   "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-rom401-r1",
   "source_binary_match": "Git revision and kernel maintenance suffix matched; a byte-identical rebuild is not claimed.",
   "integration_files": {
-    "build_kernel.sh": "30558811d8e42a2235b2fa637d06f77d726881893d92a80544f54768385c8530",
-    "scripts/build-kernel.patch": "7266f23abc1a54fbc7b20b59324a5bc011f71381fcc10b23ca3257826cb9930e",
+    "build_kernel.sh": "50f867af3fa6ef6cc258c5bdcfd3f3ef0d6dc2ec43a434f3452d2495d84b4461",
+    "scripts/build-kernel.patch": "8a0f23e8f8adb0a303e809c7ec830cde0e479468aa9ae5d92795bb9d2d4ed46b",
     "scripts/finasu-4.19-arm64-blocks.patch": "35b539e14876c980034797f0a220c721d5e6ca830a26e673f3f9084ac29e5021",
     "scripts/finasu-4.19-port.patch": "6ee3ba7ac6b521c035e4a06e1ba7320223948e9c7d3d5046202abfed643d99f3",
+    "scripts/finasu-4.19-seccomp-field.patch": "afbf68a4687012d9c313e451d53a60b28e94359930c9939ac3a49e9ef4ee0f5a",
     "scripts/finasu-4.19-selinux-query.patch": "f45f2408f76c2f0e71a419e7999f5b08d803823ae53574fa143b981e48da9299",
     "scripts/finasu-4.19-susfs.patch": "361edc5d7056947bfdd9da9905c1e5ad82e9e09555374e2ee86f715228e16bea",
     "scripts/finasu-4.19.patch": "50062be1361e9ef1e033cbe44d0bfad6d775a912048091436397bcfbd7f99928",
@@ -75,7 +76,7 @@
     "build_script_syntax": "passed",
     "workflow_lint": "passed",
     "official_manager_signature": "passed",
-    "full_kernel_build": "pending",
+    "full_kernel_build": "retry after seccomp field compatibility fix",
     "device_flash_and_boot": "pending"
   }
 }

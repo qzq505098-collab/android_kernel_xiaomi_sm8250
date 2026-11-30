@@ -143,6 +143,7 @@ if [ "$ENABLE_FINASU" -eq 1 ]; then
         apply_kernel_patch "$KERNEL_DIR/scripts/lmi-4.19-selinux-query.patch"
         git -C FinaSU apply "$KERNEL_DIR/scripts/finasu-4.19-selinux-query.patch"
     fi
+    git -C FinaSU apply "$KERNEL_DIR/scripts/finasu-4.19-seccomp-field.patch"
     sh FinaSU/kernel/setup.sh --dir "$KERNEL_DIR/FinaSU"
 fi
 
