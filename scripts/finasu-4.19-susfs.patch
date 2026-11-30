@@ -1,0 +1,126 @@
+diff --git a/kernel/Kconfig b/kernel/Kconfig
+--- a/kernel/Kconfig
++++ b/kernel/Kconfig
+@@ -86,7 +86,7 @@
+ config KSU_SUSFS
+ 	bool "KernelSU addon - SUSFS"
+ 	depends on KSU=y
+-	depends on THREAD_INFO_IN_TASK && !KSU_LEGACY_419
++	depends on THREAD_INFO_IN_TASK
+ 	default n
+ 	help
+ 	  Compile the KernelSU side of the SUSFS interface. The SUSFS kernel
+diff --git a/kernel/selinux/rules.c b/kernel/selinux/rules.c
+--- a/kernel/selinux/rules.c
++++ b/kernel/selinux/rules.c
+@@ -210,6 +210,9 @@
+ 
+ #ifdef CONFIG_KSU_LEGACY_419
+     reset_avc_cache(ksu_policy_commit_419(&edit));
++#ifdef CONFIG_KSU_SUSFS
++    susfs_set_batch_sid();
++#endif
+     ksu_policy_finish_419(&edit);
+ #else
+     rcu_assign_pointer(selinux_state.policy, pol);
+@@ -591,8 +594,12 @@
+     }
+ 
+ #ifdef CONFIG_KSU_LEGACY_419
+-    if (success_cmd_count)
++    if (success_cmd_count) {
+         reset_avc_cache(ksu_policy_commit_419(&edit));
++#ifdef CONFIG_KSU_SUSFS
++        susfs_set_batch_sid();
++#endif
++    }
+     ret = success_cmd_count;
+ out_drop_new_policy:
+     ksu_policy_finish_419(&edit);
+diff --git a/kernel/selinux/sepolicy_419.c b/kernel/selinux/sepolicy_419.c
+--- a/kernel/selinux/sepolicy_419.c
++++ b/kernel/selinux/sepolicy_419.c
+@@ -27,10 +27,10 @@
+ #define symtab_search(sym, name) hashtab_search((sym)->table, (name))
+ #define symtab_insert(sym, name, datum) hashtab_insert((sym)->table, (name), (datum))
+ 
+-#ifdef CONFIG_KSU_SUSFS
++#ifdef KSU_SUSFS_HAS_TYPE_REGISTRATION
+ extern int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u32 c_type, u32 orig_avd_allowed);
+ extern int susfs_add_sus_type(const char *secctx, u32 type_value);
+-#endif // #ifdef CONFIG_KSU_SUSFS
++#endif // #ifdef KSU_SUSFS_HAS_TYPE_REGISTRATION
+ 
+ #define KSU_SUPPORT_ADD_TYPE
+ 
+@@ -360,9 +360,9 @@
+                 return false;
+         }
+ 
+-#ifdef CONFIG_KSU_SUSFS
++#ifdef KSU_SUSFS_HAS_TYPE_REGISTRATION
+         susfs_add_sus_avd_allowed_by_type(src->value, tgt->value, cls->value, node->datum.u.data);
+-#endif // #ifdef CONFIG_KSU_SUSFS
++#endif // #ifdef KSU_SUSFS_HAS_TYPE_REGISTRATION
+ 
+         if (invert) {
+             if (perm)
+diff --git a/kernel/extension/susfs.c b/kernel/extension/susfs.c
+--- a/kernel/extension/susfs.c
++++ b/kernel/extension/susfs.c
+@@ -29,6 +29,29 @@
+ _Static_assert(sizeof(SU_PATH) >= sizeof(KSUD_PATH) && sizeof(SU_PATH) >= sizeof(SH_PATH),
+                "su filename storage must fit all redirect targets");
+ 
++#ifdef CONFIG_KSU_LEGACY_419
++/* Match ksud's shared SUSFS payloads on the ARM64 4.19 provider. */
++_Static_assert(sizeof(struct st_susfs_version) == 20, "SUSFS version ABI");
++_Static_assert(sizeof(struct st_susfs_variant) == 20, "SUSFS variant ABI");
++_Static_assert(offsetof(struct st_susfs_enabled_features, err) == 8192, "SUSFS feature ABI");
++_Static_assert(sizeof(struct st_susfs_avc_log_spoofing) == 8, "SUSFS toggle ABI");
++#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
++_Static_assert(sizeof(struct st_susfs_hide_sus_mnts_for_non_su_procs) == 8, "SUSFS mount ABI");
++#endif
++#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
++_Static_assert(offsetof(struct st_susfs_sus_kstat, target_ino) == 8, "SUSFS kstat inode ABI");
++_Static_assert(offsetof(struct st_susfs_sus_kstat, flags) == 368, "SUSFS kstat flags ABI");
++_Static_assert(offsetof(struct st_susfs_sus_kstat, err) == 372, "SUSFS kstat status ABI");
++_Static_assert(sizeof(struct st_susfs_sus_kstat) == 376, "SUSFS kstat size");
++#endif
++#ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME
++_Static_assert(offsetof(struct st_susfs_uname, err) == 132, "SUSFS uname ABI");
++#endif
++#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
++_Static_assert(sizeof(struct st_susfs_open_redirect) == 520, "SUSFS redirect ABI");
++#endif
++#endif
++
+ void ksu_handle_init_rc_read(unsigned int fd);
+ void ksu_handle_init_rc_fstat(int fd, loff_t *size);
+ 
+@@ -288,7 +311,7 @@
+         susfs_add_sus_map(arg);
+         return 0;
+ #endif
+-#ifdef CMD_SUSFS_SET_PRIORITY_UID_FILTER
++#if defined(CMD_SUSFS_SET_PRIORITY_UID_FILTER) && defined(CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER)
+     case CMD_SUSFS_SET_PRIORITY_UID_FILTER:
+         susfs_set_priority_uid_filter(arg);
+         return 0;
+diff --git a/kernel/Kbuild b/kernel/Kbuild
+--- a/kernel/Kbuild
++++ b/kernel/Kbuild
+@@ -117,11 +117,13 @@
+ ccflags-y += -I$(KSU_KERNEL_DIR) -I$(KSU_KERNEL_DIR)/include
+ 
+ ifeq ($(CONFIG_KSU_SUSFS),y)
++ifneq ($(CONFIG_KSU_LEGACY_419),y)
+ # SUSFS v2.4.0 makes the driver register the types and allow rules it injects.
+ # Earlier patch sets have no such entry points, so the call sites are compiled out.
+ SUSFS_REGISTRATION_PROBE := $(shell grep -q 'susfs_add_sus_type' $(srctree)/fs/susfs.c 2>/dev/null; echo $$?)
+ ifeq ($(SUSFS_REGISTRATION_PROBE),0)
+ ccflags-y += -DKSU_SUSFS_HAS_TYPE_REGISTRATION=1
++endif
+ endif
+ 
+ # The SELinux call sites are independent of the syscall hook backend.

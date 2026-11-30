@@ -1,0 +1,1662 @@
+diff --git a/kernel/Kbuild b/kernel/Kbuild
+index 1e96b9a..4f363b0 100644
+--- a/kernel/Kbuild
++++ b/kernel/Kbuild
+@@ -56,7 +56,13 @@ kernelsu-objs += infra/btf_parser.o
+ kernelsu-objs += selinux/inode.o
+ kernelsu-objs += selinux/selinux.o
+ kernelsu-objs += selinux/rules.o
++ifeq ($(CONFIG_KSU_LEGACY_419),y)
++kernelsu-objs += selinux/sepolicy_419.o
++kernelsu-objs += selinux/policy_transaction_419.o
++else
+ kernelsu-objs += selinux/sepolicy.o
++kernelsu-objs += feature/selinux_hide.o
++endif
+ 
+ kernelsu-objs += sulog/event.o
+ kernelsu-objs += sulog/fd.o
+@@ -67,7 +73,6 @@ kernelsu-objs += supercall/supercall.o
+ 
+ kernelsu-objs += feature/adb_root.o
+ 
+-kernelsu-objs += feature/selinux_hide.o
+ kernelsu-objs += feature/shell_su_adb_only.o
+ kernelsu-objs += feature/avc_spoof.o
+ kernelsu-objs += feature/mount_view_filter.o
+diff --git a/kernel/Kconfig b/kernel/Kconfig
+index 6b834f6..45e1f51 100644
+--- a/kernel/Kconfig
++++ b/kernel/Kconfig
+@@ -11,6 +11,11 @@ config KSU
+ 	  To compile as a module, choose M here: the
+ 	  module will be called kernelsu.
+ 
++config KSU_LEGACY_419
++	bool "Use legacy policydb and APIs from the lmi Linux 4.19 tree"
++	depends on ARM64 && KSU=y
++	default n
++
+ choice
+ 	prompt "KernelSU syscall hook backend"
+ 	depends on KSU
+@@ -81,7 +86,7 @@ menu "KernelSU - SUSFS"
+ config KSU_SUSFS
+ 	bool "KernelSU addon - SUSFS"
+ 	depends on KSU=y
+-	depends on THREAD_INFO_IN_TASK
++	depends on THREAD_INFO_IN_TASK && !KSU_LEGACY_419
+ 	default n
+ 	help
+ 	  Compile the KernelSU side of the SUSFS interface. The SUSFS kernel
+diff --git a/kernel/feature/selinux_hide.h b/kernel/feature/selinux_hide.h
+index 5a732d1..8b7677d 100644
+--- a/kernel/feature/selinux_hide.h
++++ b/kernel/feature/selinux_hide.h
+@@ -5,6 +5,13 @@
+ 
+ struct file;
+ 
++#ifdef CONFIG_KSU_LEGACY_419
++static inline void ksu_selinux_hide_init(void) {}
++static inline void ksu_selinux_hide_exit(void) {}
++static inline void ksu_selinux_hide_drop_backup_if_unused(void) {}
++static inline void ksu_selinux_hide_handle_second_stage(void) {}
++static inline void ksu_selinux_hide_handle_post_fs_data(void) {}
++#else
+ extern bool ksu_selinux_hide_enabled;
+ extern bool ksu_selinux_hide_running;
+ 
+@@ -18,3 +25,5 @@ void ksu_selinux_hide_handle_second_stage();
+ void ksu_selinux_hide_handle_post_fs_data();
+ 
+ #endif
++
++#endif
+diff --git a/kernel/include/legacy_419.h b/kernel/include/legacy_419.h
+new file mode 100644
+index 0000000..f742981
+--- /dev/null
++++ b/kernel/include/legacy_419.h
+@@ -0,0 +1,10 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef __KSU_LEGACY_419_H
++#define __KSU_LEGACY_419_H
++
++#ifdef CONFIG_KSU_LEGACY_419
++/* This tree's task_work_add takes a boolean notify argument. */
++#define TWA_RESUME true
++#endif
++
++#endif
+diff --git a/kernel/infra/file_wrapper.c b/kernel/infra/file_wrapper.c
+index d23a465..7872cba 100644
+--- a/kernel/infra/file_wrapper.c
++++ b/kernel/infra/file_wrapper.c
+@@ -86,6 +86,7 @@ static ssize_t ksu_wrapper_write_iter(struct kiocb *iocb, struct iov_iter *iovi)
+     return orig->f_op->write_iter(iocb, iovi);
+ }
+ 
++#ifndef CONFIG_KSU_LEGACY_419
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
+ static int ksu_wrapper_iopoll(struct kiocb *kiocb, struct io_comp_batch *icb, unsigned int v)
+ {
+@@ -103,6 +104,7 @@ static int ksu_wrapper_iopoll(struct kiocb *kiocb, bool spin)
+     return orig->f_op->iopoll(kiocb, spin);
+ }
+ #endif
++#endif
+ 
+ #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 6, 0)
+ static int ksu_wrapper_iterate(struct file *fp, struct dir_context *dc)
+@@ -304,6 +306,7 @@ static ssize_t ksu_wrapper_copy_file_range(struct file *file_in, loff_t pos_in,
+     return orig->f_op->copy_file_range(file_in, pos_in, orig, pos_out, len, flags);
+ }
+ 
++#ifndef CONFIG_KSU_LEGACY_419
+ // no REMAP_FILE_DEDUP: use file_in
+ // https://cs.android.com/android/kernel/superproject/+/common-android-mainline:common/fs/read_write.c;l=1598-1599;drc=398da7defe218d3e51b0f3bdff75147e28125b60
+ // https://cs.android.com/android/kernel/superproject/+/common-android-mainline:common/fs/remap_range.c;l=403-404;drc=398da7defe218d3e51b0f3bdff75147e28125b60
+@@ -322,6 +325,7 @@ static loff_t ksu_wrapper_remap_file_range(struct file *file_in, loff_t pos_in,
+         return orig->f_op->remap_file_range(orig, pos_in, file_out, pos_out, len, remap_flags);
+     }
+ }
++#endif
+ 
+ static int ksu_wrapper_fadvise(struct file *fp, loff_t off1, loff_t off2, int flags)
+ {
+@@ -362,7 +366,9 @@ static struct ksu_file_wrapper *ksu_create_file_wrapper(struct file *fp)
+     p->ops.write = fp->f_op->write ? ksu_wrapper_write : NULL;
+     p->ops.read_iter = fp->f_op->read_iter ? ksu_wrapper_read_iter : NULL;
+     p->ops.write_iter = fp->f_op->write_iter ? ksu_wrapper_write_iter : NULL;
++#ifndef CONFIG_KSU_LEGACY_419
+     p->ops.iopoll = fp->f_op->iopoll ? ksu_wrapper_iopoll : NULL;
++#endif
+ #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 6, 0)
+     p->ops.iterate = fp->f_op->iterate ? ksu_wrapper_iterate : NULL;
+ #endif
+@@ -393,7 +399,9 @@ static struct ksu_file_wrapper *ksu_create_file_wrapper(struct file *fp)
+     p->ops.fallocate = fp->f_op->fallocate ? ksu_wrapper_fallocate : NULL;
+     p->ops.show_fdinfo = fp->f_op->show_fdinfo ? ksu_wrapper_show_fdinfo : NULL;
+     p->ops.copy_file_range = fp->f_op->copy_file_range ? ksu_wrapper_copy_file_range : NULL;
++#ifndef CONFIG_KSU_LEGACY_419
+     p->ops.remap_file_range = fp->f_op->remap_file_range ? ksu_wrapper_remap_file_range : NULL;
++#endif
+     p->ops.fadvise = fp->f_op->fadvise ? ksu_wrapper_fadvise : NULL;
+ 
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
+diff --git a/kernel/infra/seccomp_cache.c b/kernel/infra/seccomp_cache.c
+index a9d2b63..ecea9ea 100644
+--- a/kernel/infra/seccomp_cache.c
++++ b/kernel/infra/seccomp_cache.c
+@@ -8,6 +8,16 @@
+ #include "klog.h" // IWYU pragma: keep
+ #include "infra/seccomp_cache.h"
+ 
++#ifdef CONFIG_KSU_LEGACY_419
++/* Linux 4.19's seccomp implementation has no syscall allow bitmap. */
++void ksu_seccomp_clear_cache(struct seccomp_filter *filter, int nr)
++{
++}
++
++void ksu_seccomp_allow_cache(struct seccomp_filter *filter, int nr)
++{
++}
++#else
+ struct action_cache {
+     DECLARE_BITMAP(allow_native, SECCOMP_ARCH_NATIVE_NR);
+ #ifdef SECCOMP_ARCH_COMPAT
+@@ -63,3 +73,4 @@ void ksu_seccomp_allow_cache(struct seccomp_filter *filter, int nr)
+     }
+ #endif
+ }
++#endif
+diff --git a/kernel/infra/su_mount_ns.c b/kernel/infra/su_mount_ns.c
+index 5f6551b..209b5a8 100644
+--- a/kernel/infra/su_mount_ns.c
++++ b/kernel/infra/su_mount_ns.c
+@@ -13,7 +13,11 @@
+ #include <linux/syscalls.h>
+ #include <linux/task_work.h>
+ #include <linux/version.h>
++#ifdef CONFIG_KSU_LEGACY_419
++#include <uapi/linux/fs.h>
++#else
+ #include <uapi/linux/mount.h>
++#endif
+ 
+ #include "arch.h"
+ #include "klog.h" // IWYU pragma: keep
+@@ -21,8 +25,12 @@
+ #include "infra/su_mount_ns.h"
+ #include "util.h"
+ 
++#ifdef CONFIG_KSU_LEGACY_419
++extern int ksu_legacy_make_mount_private(struct path *path);
++#else
+ extern int path_mount(const char *dev_name, struct path *path, const char *type_page, unsigned long flags,
+                       void *data_page);
++#endif
+ 
+ // global mode , need CAP_SYS_ADMIN and CAP_SYS_CHROOT to perform setns
+ static void ksu_mnt_ns_global(void)
+@@ -125,7 +133,11 @@ static void ksu_mnt_ns_individual(void)
+     // make root mount private
+     struct path root_path;
+     get_fs_root(current->fs, &root_path);
++#ifdef CONFIG_KSU_LEGACY_419
++    int pm_ret = ksu_legacy_make_mount_private(&root_path);
++#else
+     int pm_ret = path_mount(NULL, &root_path, NULL, MS_PRIVATE | MS_REC, NULL);
++#endif
+     path_put(&root_path);
+ 
+     if (pm_ret < 0) {
+diff --git a/kernel/manager/dynamic_manager.c b/kernel/manager/dynamic_manager.c
+index 8c613cb..8649035 100644
+--- a/kernel/manager/dynamic_manager.c
++++ b/kernel/manager/dynamic_manager.c
+@@ -11,6 +11,8 @@
+ #include <linux/sched.h>
+ #include <linux/slab.h>
+ #include <linux/string.h>
++#include "legacy_419.h"
++#include <linux/sched/task.h>
+ #include <linux/task_work.h>
+ 
+ #include "klog.h" // IWYU pragma: keep
+diff --git a/kernel/manager/pkg_observer.c b/kernel/manager/pkg_observer.c
+index 423ce8a..48548e1 100644
+--- a/kernel/manager/pkg_observer.c
++++ b/kernel/manager/pkg_observer.c
+@@ -6,6 +6,7 @@
+ #include <linux/sched.h>
+ #include <linux/slab.h>
+ #include <linux/rculist.h>
++#include "legacy_419.h"
+ #include <linux/task_work.h>
+ #include <linux/version.h>
+ #ifdef CONFIG_KSU_SUSFS
+@@ -62,23 +63,43 @@ static void ksu_defer_track_throne(void)
+     track_throne(false);
+ }
+ 
+-static int ksu_handle_inode_event(struct fsnotify_mark *mark, u32 mask, struct inode *inode, struct inode *dir,
+-                                  const struct qstr *file_name, u32 cookie)
++static int ksu_handle_package_event(u32 mask, const char *name, size_t len)
+ {
+-    if (!file_name)
+-        return 0;
+-    if (mask & FS_ISDIR)
+-        return 0;
+-    if (file_name->len == 13 && !memcmp(file_name->name, "packages.list", 13)) {
++    if (!(mask & FS_ISDIR) && len == sizeof("packages.list") - 1 &&
++        !memcmp(name, "packages.list", len)) {
+         pr_info("packages.list detected: %d\n", mask);
+         ksu_defer_track_throne();
+     }
+     return 0;
+ }
+ 
++#ifdef CONFIG_KSU_LEGACY_419
++static int ksu_handle_event(struct fsnotify_group *group, struct inode *inode,
++                            u32 mask, const void *data, int data_type,
++                            const unsigned char *name, u32 cookie,
++                            struct fsnotify_iter_info *iter_info)
++{
++    if (!name)
++        return 0;
++    return ksu_handle_package_event(mask, (const char *)name, strlen((const char *)name));
++}
++
++static const struct fsnotify_ops ksu_ops = {
++    .handle_event = ksu_handle_event,
++};
++#else
++static int ksu_handle_inode_event(struct fsnotify_mark *mark, u32 mask, struct inode *inode,
++                                  struct inode *dir, const struct qstr *name, u32 cookie)
++{
++    if (!name)
++        return 0;
++    return ksu_handle_package_event(mask, name->name, name->len);
++}
++
+ static const struct fsnotify_ops ksu_ops = {
+     .handle_inode_event = ksu_handle_inode_event,
+ };
++#endif
+ 
+ static int add_mark_on_inode(struct inode *inode, u32 mask, struct fsnotify_mark **out)
+ {
+diff --git a/kernel/policy/allowlist.c b/kernel/policy/allowlist.c
+index 33cb509..b5f3205 100644
+--- a/kernel/policy/allowlist.c
++++ b/kernel/policy/allowlist.c
+@@ -2,6 +2,8 @@
+ #include <linux/limits.h>
+ #include <linux/rculist.h>
+ #include <linux/mutex.h>
++#include "legacy_419.h"
++#include <linux/sched/task.h>
+ #include <linux/task_work.h>
+ #include <linux/capability.h>
+ #include <linux/compiler.h>
+diff --git a/kernel/policy/app_profile.c b/kernel/policy/app_profile.c
+index 10d0326..b7411f6 100644
+--- a/kernel/policy/app_profile.c
++++ b/kernel/policy/app_profile.c
+@@ -118,7 +118,11 @@ static void disable_seccomp(void)
+     fake->sighand = NULL;
+ #endif
+ 
++#ifdef CONFIG_KSU_LEGACY_419
++    put_seccomp_filter(fake);
++#else
+     seccomp_filter_release(fake);
++#endif
+     kfree(fake);
+ }
+ 
+diff --git a/kernel/preinit/runner/nolibc/sys/mount.h b/kernel/preinit/runner/nolibc/sys/mount.h
+index e39ec02..02c4689 100644
+--- a/kernel/preinit/runner/nolibc/sys/mount.h
++++ b/kernel/preinit/runner/nolibc/sys/mount.h
+@@ -12,7 +12,11 @@
+ 
+ #include "../sys.h"
+ 
++#if __has_include(<linux/mount.h>)
+ #include <linux/mount.h>
++#else
++#include <linux/fs.h>
++#endif
+ 
+ /*
+  * int mount(const char *source, const char *target,
+diff --git a/kernel/selinux/policy_transaction_419.c b/kernel/selinux/policy_transaction_419.c
+new file mode 100644
+index 0000000..d299fdb
+--- /dev/null
++++ b/kernel/selinux/policy_transaction_419.c
+@@ -0,0 +1,98 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include <linux/errno.h>
++#include <linux/mutex.h>
++#include <linux/spinlock.h>
++#include <linux/slab.h>
++#include <linux/vmalloc.h>
++
++#include "security.h"
++#include "ss/policydb.h"
++#include "ss/services.h"
++#include "policy_transaction_419.h"
++
++extern struct mutex *ksu_selinuxfs_policy_mutex(void);
++
++static int clone_policy(struct selinux_ss *state, struct policydb *replacement)
++{
++    struct policydb *original = &state->policydb;
++    size_t size = max_t(size_t, original->len, PAGE_SIZE);
++    unsigned int attempt;
++
++    /*
++     * The 4.19 policy writer consumes a caller-supplied buffer. Leave
++     * room for type/role bitmaps expanded since the last serialization.
++     */
++    for (attempt = 0; attempt < 5; ++attempt) {
++        struct policy_file file;
++        void *buffer = vmalloc(size);
++        int ret;
++
++        if (!buffer)
++            return -ENOMEM;
++        file.data = buffer;
++        file.len = size;
++        read_lock(&state->policy_rwlock);
++        ret = policydb_write(original, &file);
++        read_unlock(&state->policy_rwlock);
++        if (!ret) {
++            size_t serialized = size - file.len;
++
++            file.data = buffer;
++            file.len = serialized;
++            ret = policydb_read(replacement, &file);
++            vfree(buffer);
++            if (!ret)
++                replacement->len = serialized;
++            return ret;
++        }
++        vfree(buffer);
++        if (ret != -EINVAL || size > SIZE_MAX / 2)
++            return ret;
++        size *= 2;
++    }
++    return -EOVERFLOW;
++}
++
++int ksu_policy_begin_419(struct ksu_policy_edit_419 *edit)
++{
++    int ret;
++
++    edit->lock = ksu_selinuxfs_policy_mutex();
++    if (!edit->lock)
++        return -EAGAIN;
++
++    edit->replacement = kzalloc(sizeof(*edit->replacement), GFP_KERNEL);
++    if (!edit->replacement)
++        return -ENOMEM;
++
++    mutex_lock(edit->lock);
++    if (!selinux_initialized(&selinux_state))
++        ret = -EAGAIN;
++    else
++        ret = clone_policy(selinux_state.ss, edit->replacement);
++    if (ret) {
++        mutex_unlock(edit->lock);
++        kfree(edit->replacement);
++    }
++    return ret;
++}
++
++u32 ksu_policy_commit_419(struct ksu_policy_edit_419 *edit)
++{
++    struct selinux_ss *state = selinux_state.ss;
++    u32 generation;
++
++    lockdep_assert_held(edit->lock);
++    write_lock_irq(&state->policy_rwlock);
++    swap(state->policydb, *edit->replacement);
++    generation = ++state->latest_granting;
++    write_unlock_irq(&state->policy_rwlock);
++    return generation;
++}
++
++void ksu_policy_finish_419(struct ksu_policy_edit_419 *edit)
++{
++    policydb_destroy(edit->replacement);
++    kfree(edit->replacement);
++    mutex_unlock(edit->lock);
++}
+diff --git a/kernel/selinux/policy_transaction_419.h b/kernel/selinux/policy_transaction_419.h
+new file mode 100644
+index 0000000..b8e348b
+--- /dev/null
++++ b/kernel/selinux/policy_transaction_419.h
+@@ -0,0 +1,19 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef __KSU_POLICY_TRANSACTION_419_H
++#define __KSU_POLICY_TRANSACTION_419_H
++
++#include <linux/types.h>
++
++struct mutex;
++struct policydb;
++
++struct ksu_policy_edit_419 {
++    struct mutex *lock;
++    struct policydb *replacement;
++};
++
++int ksu_policy_begin_419(struct ksu_policy_edit_419 *edit);
++u32 ksu_policy_commit_419(struct ksu_policy_edit_419 *edit);
++void ksu_policy_finish_419(struct ksu_policy_edit_419 *edit);
++
++#endif
+diff --git a/kernel/selinux/rules.c b/kernel/selinux/rules.c
+index 569ab15..d5b7a61 100644
+--- a/kernel/selinux/rules.c
++++ b/kernel/selinux/rules.c
+@@ -15,9 +15,12 @@
+ #include "linux/lsm_audit.h" // IWYU pragma: keep
+ #include "xfrm.h"
+ 
++#ifdef CONFIG_KSU_LEGACY_419
++#include "policy_transaction_419.h"
++#else
+ struct selinux_policy *backup_sepolicy;
+-
+ #define SELINUX_POLICY_INSTEAD_SELINUX_SS
++#endif
+ 
+ #define ALL NULL
+ 
+@@ -49,13 +52,26 @@ static void reset_avc_cache(u32 seqno)
+ 
+ void apply_kernelsu_rules()
+ {
++#ifdef CONFIG_KSU_LEGACY_419
++    struct ksu_policy_edit_419 edit;
++#else
+     struct selinux_policy *pol, *old_pol;
++#endif
+     struct policydb *db;
+ 
+     if (!getenforce()) {
+         pr_info("SELinux permissive or disabled, apply rules!\n");
+     }
+ 
++#ifdef CONFIG_KSU_LEGACY_419
++    int ret = ksu_policy_begin_419(&edit);
++
++    if (ret) {
++        pr_err("failed to clone legacy policy: %d\n", ret);
++        return;
++    }
++    db = edit.replacement;
++#else
+     mutex_lock(&selinux_state.policy_mutex);
+ 
+     old_pol = rcu_dereference_protected(selinux_state.policy, lockdep_is_held(&selinux_state.policy_mutex));
+@@ -94,15 +110,32 @@ void apply_kernelsu_rules()
+     if (!ksu_set_original_types(db, &old_pol->policydb, pol->latest_granting))
+         pr_warn("failed to save original type metadata, use backup lookups\n");
+ #endif
++#endif
+ 
++#ifdef CONFIG_KSU_LEGACY_419
++    if (!ksu_type(db, KERNEL_SU_DOMAIN, "domain")) {
++        pr_err("failed to add legacy SELinux type %s\n", KERNEL_SU_DOMAIN);
++        ksu_policy_finish_419(&edit);
++        return;
++    }
++#else
+     ksu_type(db, KERNEL_SU_DOMAIN, "domain");
++#endif
+     ksu_permissive(db, KERNEL_SU_DOMAIN);
+     ksu_typeattribute(db, KERNEL_SU_DOMAIN, "mlstrustedsubject");
+     ksu_typeattribute(db, KERNEL_SU_DOMAIN, "netdomain");
+     ksu_typeattribute(db, KERNEL_SU_DOMAIN, "bluetoothdomain");
+ 
+     // Create unconstrained file type
++#ifdef CONFIG_KSU_LEGACY_419
++    if (!ksu_type(db, KERNEL_SU_FILE, "file_type")) {
++        pr_err("failed to add legacy SELinux type %s\n", KERNEL_SU_FILE);
++        ksu_policy_finish_419(&edit);
++        return;
++    }
++#else
+     ksu_type(db, KERNEL_SU_FILE, "file_type");
++#endif
+     ksu_typeattribute(db, KERNEL_SU_FILE, "mlstrustedobject");
+     ksu_allow(db, "domain", KERNEL_SU_FILE, ALL, ALL);
+ 
+@@ -175,6 +208,10 @@ void apply_kernelsu_rules()
+     ksu_allow(db, "zygote", "labeledfs", "filesystem", "unmount");
+ #endif
+ 
++#ifdef CONFIG_KSU_LEGACY_419
++    reset_avc_cache(ksu_policy_commit_419(&edit));
++    ksu_policy_finish_419(&edit);
++#else
+     rcu_assign_pointer(selinux_state.policy, pol);
+     synchronize_rcu();
+     ksu_destroy_sepolicy(old_pol);
+@@ -189,6 +226,7 @@ void apply_kernelsu_rules()
+ #endif
+ out_unlock:
+     mutex_unlock(&selinux_state.policy_mutex);
++#endif
+ }
+ 
+ #define KSU_SEPOLICY_MAX_BATCH_SIZE (8U * 1024U * 1024U)
+@@ -458,7 +496,11 @@ static int apply_one_sepolicy_cmd(struct policydb *db, const struct sepol_data *
+ 
+ int handle_sepolicy(void __user *user_data, u64 data_len)
+ {
++#ifdef CONFIG_KSU_LEGACY_419
++    struct ksu_policy_edit_419 edit;
++#else
+     struct selinux_policy *pol, *old_pol;
++#endif
+     struct policydb *db;
+     struct sepol_batch_cursor cursor;
+     u8 *payload;
+@@ -488,6 +530,12 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
+         pr_info("SELinux permissive or disabled when handle policy!\n");
+     }
+ 
++#ifdef CONFIG_KSU_LEGACY_419
++    ret = ksu_policy_begin_419(&edit);
++    if (ret)
++        goto out_free;
++    db = edit.replacement;
++#else
+     mutex_lock(&selinux_state.policy_mutex);
+ 
+     old_pol = rcu_dereference_protected(selinux_state.policy, lockdep_is_held(&selinux_state.policy_mutex));
+@@ -498,6 +546,7 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
+         goto out_unlock;
+     }
+     db = &pol->policydb;
++#endif
+ 
+     cursor.cur = payload;
+     cursor.end = payload + (size_t)data_len;
+@@ -541,6 +590,13 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
+         cmd_index++;
+     }
+ 
++#ifdef CONFIG_KSU_LEGACY_419
++    if (success_cmd_count)
++        reset_avc_cache(ksu_policy_commit_419(&edit));
++    ret = success_cmd_count;
++out_drop_new_policy:
++    ksu_policy_finish_419(&edit);
++#else
+ #if !defined(CONFIG_KSU_SUSFS) || !defined(KSU_SUSFS_HAS_TYPE_REGISTRATION)
+     pol->latest_granting = old_pol->latest_granting + 1;
+     if (!ksu_advance_original_types(db, &old_pol->policydb, old_pol->latest_granting, pol->latest_granting))
+@@ -566,6 +622,7 @@ out_drop_new_policy:
+     ksu_destroy_sepolicy(pol);
+ out_unlock:
+     mutex_unlock(&selinux_state.policy_mutex);
++#endif
+ out_free:
+     kvfree(payload);
+ 
+diff --git a/kernel/selinux/sepolicy_419.c b/kernel/selinux/sepolicy_419.c
+new file mode 100644
+index 0000000..7328194
+--- /dev/null
++++ b/kernel/selinux/sepolicy_419.c
+@@ -0,0 +1,999 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Linux 4.19 policydb operations adapted from the GPL-2.0-only BakaSU kernel
++ * (6a9851e06ef5173af3f9b4c22231817bec5bb828), a KernelSU downstream.
++ */
++#include <linux/gfp.h>
++#include <linux/printk.h>
++#include <linux/slab.h>
++#include <linux/version.h>
++#include <linux/vmalloc.h>
++#include <linux/mutex.h>
++#include <linux/rcupdate.h>
++
++#include "ss/avtab.h"
++#include "ss/constraint.h"
++#include "ss/ebitmap.h"
++#include "ss/hashtab.h"
++#include "ss/policydb.h"
++#include "ss/services.h"
++
++#include "selinux.h"
++#include "sepolicy.h"
++#include "klog.h" // IWYU pragma: keep
++#include "ss/symtab.h"
++#include <linux/flex_array.h>
++
++#define symtab_search(sym, name) hashtab_search((sym)->table, (name))
++#define symtab_insert(sym, name, datum) hashtab_insert((sym)->table, (name), (datum))
++
++#ifdef CONFIG_KSU_SUSFS
++extern int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u32 c_type, u32 orig_avd_allowed);
++extern int susfs_add_sus_type(const char *secctx, u32 type_value);
++#endif // #ifdef CONFIG_KSU_SUSFS
++
++#define KSU_SUPPORT_ADD_TYPE
++
++//////////////////////////////////////////////////////
++// Declaration
++//////////////////////////////////////////////////////
++
++static struct avtab_node *get_avtab_node(struct policydb *db, struct avtab_key *key,
++                                         struct avtab_extended_perms *xperms);
++
++static bool is_redundant_avtab_node(struct avtab_node *node);
++
++static bool remove_avtab_node(struct policydb *db, struct avtab_node *node);
++
++static bool add_rule(struct policydb *db, const char *s, const char *t, const char *c, const char *p, int effect,
++                     bool invert);
++
++static bool add_rule_raw(struct policydb *db, struct type_datum *src, struct type_datum *tgt, struct class_datum *cls,
++                         struct perm_datum *perm, int effect, bool invert);
++
++static void add_xperm_rule_raw(struct policydb *db, struct type_datum *src, struct type_datum *tgt,
++                               struct class_datum *cls, uint16_t low, uint16_t high, int effect, bool invert);
++static bool add_xperm_rule(struct policydb *db, const char *s, const char *t, const char *c, const char *range,
++                           int effect, bool invert);
++
++static bool add_type_rule(struct policydb *db, const char *s, const char *t, const char *c, const char *d, int effect);
++
++static bool add_filename_trans(struct policydb *db, const char *s, const char *t, const char *c, const char *d,
++                               const char *o);
++
++static bool add_genfscon(struct policydb *db, const char *fs_name, const char *path, const char *context);
++
++static bool add_type(struct policydb *db, const char *type_name, bool attr);
++
++static bool set_type_state(struct policydb *db, const char *type_name, bool permissive);
++
++static void add_typeattribute_raw(struct policydb *db, struct type_datum *type, struct type_datum *attr);
++
++static bool add_typeattribute(struct policydb *db, const char *type, const char *attr);
++
++struct ksu_original_symbols {
++    const struct policydb *policy;
++    u32 generation;
++    u32 limits[SYM_NUM];
++    struct rcu_head rcu;
++};
++
++
++//////////////////////////////////////////////////////
++// Implementation
++//////////////////////////////////////////////////////
++
++// Invert is adding rules for auditdeny; in other cases, invert is removing
++// rules
++#define strip_av(effect, invert) ((effect == AVTAB_AUDITDENY) == !invert)
++
++#define ksu_hash_for_each(node_ptr, n_slot, cur)                                                                       \
++    int i;                                                                                                             \
++    for (i = 0; i < n_slot; ++i)                                                                                       \
++        for (cur = node_ptr[i]; cur; cur = cur->next)
++
++// htable is a struct instead of pointer above 5.8.0:
++// https://elixir.bootlin.com/linux/v5.8-rc1/source/security/selinux/ss/symtab.h
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0) || defined(KSU_COMPAT_HAS_NON_POINTER_SYMTAB_STRUCT)
++#define ksu_hashtab_for_each(htab, cur) ksu_hash_for_each(htab.htable, htab.size, cur)
++#else
++#define ksu_hashtab_for_each(htab, cur) ksu_hash_for_each(htab->htable, htab->size, cur)
++#endif
++
++// symtab_search / symtab_insert move to kernel_compat.h
++
++#define avtab_for_each(avtab, cur) ksu_hash_for_each(avtab.htable, avtab.nslot, cur)
++
++static struct avtab_node *get_avtab_node(struct policydb *db, struct avtab_key *key,
++                                         struct avtab_extended_perms *xperms)
++{
++    struct avtab_node *node;
++
++    /* AVTAB_XPERMS entries are not necessarily unique */
++    if (key->specified & AVTAB_XPERMS) {
++        bool match = false;
++        node = avtab_search_node(&db->te_avtab, key);
++        while (node) {
++            if ((node->datum.u.xperms->specified == xperms->specified) &&
++                (node->datum.u.xperms->driver == xperms->driver)) {
++                match = true;
++                break;
++            }
++            node = avtab_search_node_next(node, key->specified);
++        }
++        if (!match)
++            node = NULL;
++    } else {
++        node = avtab_search_node(&db->te_avtab, key);
++    }
++
++    if (!node) {
++        struct avtab_datum avdatum = {};
++        /*
++	 * AUDITDENY, aka DONTAUDIT, are &= assigned, versus |= for
++	 * others. Initialize the data accordingly.
++	 */
++        if (key->specified & AVTAB_XPERMS) {
++            avdatum.u.xperms = xperms;
++        } else {
++            avdatum.u.data = key->specified == AVTAB_AUDITDENY ? ~0U : 0U;
++        }
++        /* this is used to get the node - insertion is actually unique */
++        node = avtab_insert_nonunique(&db->te_avtab, key, &avdatum);
++        if (!node)
++            return NULL;
++
++        // extra size: add_type() can grow policy without updating db->len
++        int grow_size = sizeof(struct avtab_key);
++        grow_size += sizeof(struct avtab_datum);
++        if (key->specified & AVTAB_XPERMS) {
++            grow_size += sizeof(avdatum.u.xperms->specified) + sizeof(avdatum.u.xperms->driver) +
++                         sizeof(avdatum.u.xperms->perms.p);
++        }
++        db->len += grow_size;
++    }
++
++    return node;
++}
++
++static bool is_redundant_avtab_node(struct avtab_node *node)
++{
++    if (node->key.specified & AVTAB_XPERMS)
++        return node->datum.u.xperms == NULL;
++    if (!(node->key.specified & AVTAB_AV))
++        return false;
++    if (node->key.specified & AVTAB_AUDITDENY)
++        return node->datum.u.data == ~0U;
++    return node->datum.u.data == 0U;
++}
++
++static bool remove_avtab_node(struct policydb *db, struct avtab_node *node)
++{
++    int i;
++    int ret;
++    // https://github.com/torvalds/linux/blob/v6.1/security/selinux/ss/avtab.c#L619
++    int shrink_size = sizeof(node->key.source_type) + sizeof(node->key.target_type) + sizeof(node->key.target_class) +
++                      sizeof(node->key.specified);
++    struct avtab removed = {};
++    struct avtab_node *n;
++    struct avtab_node *prev;
++
++    ret = avtab_alloc(&removed, 1);
++    if (ret < 0)
++        return false;
++
++    for (i = 0; i < db->te_avtab.nslot; i++) {
++        prev = NULL;
++        // https://github.com/torvalds/linux/commit/acdf52d97f824019888422842757013b37441dd1   <- 5.1
++        // https://github.com/torvalds/linux/commit/ba39db6e0519aa8362dbda6523ceb69349a18dc3   <- 4.1
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 1, 0) || LINUX_VERSION_CODE < KERNEL_VERSION(4, 1, 0) ||                   \
++    defined(KSU_COMPAT_HAS_MODERN_POLICYDB)
++        for (n = db->te_avtab.htable[i]; n; prev = n, n = n->next) {
++            if (n != node)
++                continue;
++
++            if (prev)
++                prev->next = n->next;
++            else
++                db->te_avtab.htable[i] = n->next;
++
++            if (db->te_avtab.nel > 0)
++                db->te_avtab.nel--;
++
++            if (n->key.specified & AVTAB_XPERMS)
++                // specified and driver are u8, perms.p holds 8 u32s
++                shrink_size += sizeof(n->datum.u.xperms->specified) + sizeof(n->datum.u.xperms->driver) +
++                               sizeof(n->datum.u.xperms->perms.p);
++            else
++                // data is u32
++                shrink_size += sizeof(n->datum.u.data);
++            n->next = NULL;
++            removed.htable[0] = n;
++            removed.nel = 1;
++            avtab_destroy(&removed);
++            if (db->len >= shrink_size)
++                db->len -= shrink_size;
++            return true;
++        }
++#else
++        for (n = flex_array_get_ptr(db->te_avtab.htable, i); n; prev = n, n = n->next) {
++            if (n != node)
++                continue;
++
++            if (prev) {
++                prev->next = n->next;
++            } else {
++                flex_array_put_ptr(db->te_avtab.htable, i, n->next, GFP_KERNEL | __GFP_ZERO);
++            }
++
++            if (db->te_avtab.nel > 0)
++                db->te_avtab.nel--;
++
++            if ((n->key.specified & AVTAB_XPERMS) && n->datum.u.xperms) {
++                shrink_size += sizeof(u8) + sizeof(u8) + sizeof(u32) * ARRAY_SIZE(n->datum.u.xperms->perms.p);
++            }
++            n->next = NULL;
++
++            flex_array_put_ptr(removed.htable, 0, n, GFP_KERNEL | __GFP_ZERO);
++
++            removed.nel = 1;
++            avtab_destroy(&removed);
++            if (db->len >= shrink_size)
++                db->len -= shrink_size;
++            return true;
++        }
++#endif
++    }
++
++    avtab_destroy(&removed);
++    return false;
++}
++
++static bool add_rule(struct policydb *db, const char *s, const char *t, const char *c, const char *p, int effect,
++                     bool invert)
++{
++    struct type_datum *src = NULL, *tgt = NULL;
++    struct class_datum *cls = NULL;
++    struct perm_datum *perm = NULL;
++
++    if (s) {
++        src = symtab_search(&db->p_types, s);
++        if (src == NULL) {
++            pr_info("source type %s does not exist\n", s);
++            return false;
++        }
++    }
++
++    if (t) {
++        tgt = symtab_search(&db->p_types, t);
++        if (tgt == NULL) {
++            pr_info("target type %s does not exist\n", t);
++            return false;
++        }
++    }
++
++    if (c) {
++        cls = symtab_search(&db->p_classes, c);
++        if (cls == NULL) {
++            pr_info("class %s does not exist\n", c);
++            return false;
++        }
++    }
++
++    if (p) {
++        if (c == NULL) {
++            pr_info("No class is specified, cannot add perm [%s] \n", p);
++            return false;
++        }
++
++        perm = symtab_search(&cls->permissions, p);
++        if (perm == NULL && cls->comdatum != NULL) {
++            perm = symtab_search(&cls->comdatum->permissions, p);
++        }
++        if (perm == NULL) {
++            pr_info("perm %s does not exist in class %s\n", p, c);
++            return false;
++        }
++    }
++    return add_rule_raw(db, src, tgt, cls, perm, effect, invert);
++}
++
++static bool add_rule_raw(struct policydb *db, struct type_datum *src, struct type_datum *tgt, struct class_datum *cls,
++                         struct perm_datum *perm, int effect, bool invert)
++{
++    bool success = true;
++
++    if (src == NULL) {
++        struct hashtab_node *node;
++        if (strip_av(effect, invert)) {
++            ksu_hashtab_for_each(db->p_types.table, node)
++            {
++                success &= add_rule_raw(db, (struct type_datum *)node->datum, tgt, cls, perm, effect, invert);
++            };
++        } else {
++            ksu_hashtab_for_each(db->p_types.table, node)
++            {
++                struct type_datum *type = (struct type_datum *)(node->datum);
++                if (type->attribute) {
++                    success &= add_rule_raw(db, type, tgt, cls, perm, effect, invert);
++                }
++            };
++        }
++    } else if (tgt == NULL) {
++        struct hashtab_node *node;
++        if (strip_av(effect, invert)) {
++            ksu_hashtab_for_each(db->p_types.table, node)
++            {
++                success &= add_rule_raw(db, src, (struct type_datum *)node->datum, cls, perm, effect, invert);
++            };
++        } else {
++            ksu_hashtab_for_each(db->p_types.table, node)
++            {
++                struct type_datum *type = (struct type_datum *)(node->datum);
++                if (type->attribute) {
++                    success &= add_rule_raw(db, src, type, cls, perm, effect, invert);
++                }
++            };
++        }
++    } else if (cls == NULL) {
++        struct hashtab_node *node;
++        ksu_hashtab_for_each(db->p_classes.table, node)
++        {
++            success &= add_rule_raw(db, src, tgt, (struct class_datum *)node->datum, perm, effect, invert);
++        }
++    } else {
++        struct avtab_key key;
++        struct avtab_node *node;
++
++        key.source_type = src->value;
++        key.target_type = tgt->value;
++        key.target_class = cls->value;
++        key.specified = effect;
++
++        if (invert && effect != AVTAB_AUDITDENY) {
++            node = avtab_search_node(&db->te_avtab, &key);
++            if (!node)
++                return true;
++        } else {
++            node = get_avtab_node(db, &key, NULL);
++            if (!node)
++                return false;
++        }
++
++#ifdef CONFIG_KSU_SUSFS
++        susfs_add_sus_avd_allowed_by_type(src->value, tgt->value, cls->value, node->datum.u.data);
++#endif // #ifdef CONFIG_KSU_SUSFS
++
++        if (invert) {
++            if (perm)
++                node->datum.u.data &= ~(1U << (perm->value - 1));
++            else
++                node->datum.u.data = 0U;
++        } else {
++            if (perm)
++                node->datum.u.data |= 1U << (perm->value - 1);
++            else
++                node->datum.u.data = ~0U;
++        }
++        if (is_redundant_avtab_node(node))
++            return remove_avtab_node(db, node);
++    }
++
++    return success;
++}
++
++#define ioctl_driver(x) (x >> 8 & 0xFF)
++#define ioctl_func(x) (x & 0xFF)
++
++#define xperm_test(x, p) (1 & (p[x >> 5] >> (x & 0x1f)))
++#define xperm_set(x, p) (p[x >> 5] |= (1 << (x & 0x1f)))
++#define xperm_clear(x, p) (p[x >> 5] &= ~(1 << (x & 0x1f)))
++
++static void add_xperm_rule_raw(struct policydb *db, struct type_datum *src, struct type_datum *tgt,
++                               struct class_datum *cls, uint16_t low, uint16_t high, int effect, bool invert)
++{
++    if (src == NULL) {
++        struct hashtab_node *node;
++        ksu_hashtab_for_each(db->p_types.table, node)
++        {
++            struct type_datum *type = (struct type_datum *)(node->datum);
++            if (type->attribute) {
++                add_xperm_rule_raw(db, type, tgt, cls, low, high, effect, invert);
++            }
++        };
++    } else if (tgt == NULL) {
++        struct hashtab_node *node;
++        ksu_hashtab_for_each(db->p_types.table, node)
++        {
++            struct type_datum *type = (struct type_datum *)(node->datum);
++            if (type->attribute) {
++                add_xperm_rule_raw(db, src, type, cls, low, high, effect, invert);
++            }
++        };
++    } else if (cls == NULL) {
++        struct hashtab_node *node;
++        ksu_hashtab_for_each(db->p_classes.table, node)
++        {
++            add_xperm_rule_raw(db, src, tgt, (struct class_datum *)(node->datum), low, high, effect, invert);
++        };
++    } else {
++        struct avtab_key key;
++        key.source_type = src->value;
++        key.target_type = tgt->value;
++        key.target_class = cls->value;
++        key.specified = effect;
++
++        struct avtab_datum *datum;
++        struct avtab_node *node;
++        struct avtab_extended_perms xperms;
++
++        memset(&xperms, 0, sizeof(xperms));
++        if (ioctl_driver(low) != ioctl_driver(high)) {
++            xperms.specified = AVTAB_XPERMS_IOCTLDRIVER;
++            xperms.driver = 0;
++        } else {
++            xperms.specified = AVTAB_XPERMS_IOCTLFUNCTION;
++            xperms.driver = ioctl_driver(low);
++        }
++        int i;
++        if (xperms.specified == AVTAB_XPERMS_IOCTLDRIVER) {
++            for (i = ioctl_driver(low); i <= ioctl_driver(high); ++i) {
++                if (invert)
++                    xperm_clear(i, xperms.perms.p);
++                else
++                    xperm_set(i, xperms.perms.p);
++            }
++        } else {
++            for (i = ioctl_func(low); i <= ioctl_func(high); ++i) {
++                if (invert)
++                    xperm_clear(i, xperms.perms.p);
++                else
++                    xperm_set(i, xperms.perms.p);
++            }
++        }
++
++        node = get_avtab_node(db, &key, &xperms);
++        if (!node) {
++            pr_warn("add_xperm_rule_raw cannot found node!\n");
++            return;
++        }
++        datum = &node->datum;
++
++        // Allow updating permission bits of existing xperms
++        for (i = 0; i < ARRAY_SIZE(xperms.perms.p); i++)
++            datum->u.xperms->perms.p[i] |= xperms.perms.p[i];
++    }
++}
++
++static bool add_xperm_rule(struct policydb *db, const char *s, const char *t, const char *c, const char *range,
++                           int effect, bool invert)
++{
++    struct type_datum *src = NULL, *tgt = NULL;
++    struct class_datum *cls = NULL;
++
++    if (s) {
++        src = symtab_search(&db->p_types, s);
++        if (src == NULL) {
++            pr_info("source type %s does not exist\n", s);
++            return false;
++        }
++    }
++
++    if (t) {
++        tgt = symtab_search(&db->p_types, t);
++        if (tgt == NULL) {
++            pr_info("target type %s does not exist\n", t);
++            return false;
++        }
++    }
++
++    if (c) {
++        cls = symtab_search(&db->p_classes, c);
++        if (cls == NULL) {
++            pr_info("class %s does not exist\n", c);
++            return false;
++        }
++    }
++
++    u16 low, high;
++
++    if (range) {
++        if (strchr(range, '-')) {
++            sscanf(range, "%hx-%hx", &low, &high);
++        } else {
++            sscanf(range, "%hx", &low);
++            high = low;
++        }
++    } else {
++        low = 0;
++        high = 0xFFFF;
++    }
++
++    add_xperm_rule_raw(db, src, tgt, cls, low, high, effect, invert);
++    return true;
++}
++
++static bool add_type_rule(struct policydb *db, const char *s, const char *t, const char *c, const char *d, int effect)
++{
++    struct type_datum *src, *tgt, *def;
++    struct class_datum *cls;
++
++    src = symtab_search(&db->p_types, s);
++    if (src == NULL) {
++        pr_info("source type %s does not exist\n", s);
++        return false;
++    }
++    tgt = symtab_search(&db->p_types, t);
++    if (tgt == NULL) {
++        pr_info("target type %s does not exist\n", t);
++        return false;
++    }
++    cls = symtab_search(&db->p_classes, c);
++    if (cls == NULL) {
++        pr_info("class %s does not exist\n", c);
++        return false;
++    }
++    def = symtab_search(&db->p_types, d);
++    if (def == NULL) {
++        pr_info("default type %s does not exist\n", d);
++        return false;
++    }
++
++    struct avtab_key key;
++    key.source_type = src->value;
++    key.target_type = tgt->value;
++    key.target_class = cls->value;
++    key.specified = effect;
++
++    struct avtab_node *node = get_avtab_node(db, &key, NULL);
++    if (!node)
++        return false;
++    node->datum.u.data = def->value;
++
++    return true;
++}
++
++// 5.9.0 : static inline int hashtab_insert(struct hashtab *h, void *key, void
++// *datum, struct hashtab_key_params key_params) 5.8.0: int
++// hashtab_insert(struct hashtab *h, void *k, void *d);
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0) || defined(KSU_COMPAT_HAS_HASHTAB_KEY_PARAMS)
++static u32 filenametr_hash(const void *k)
++{
++    const struct filename_trans_key *ft = k;
++    unsigned long hash;
++    unsigned int byte_num;
++    unsigned char focus;
++
++    hash = ft->ttype ^ ft->tclass;
++
++    byte_num = 0;
++    while ((focus = ft->name[byte_num++]))
++        hash = partial_name_hash(focus, hash);
++    return hash;
++}
++
++static int filenametr_cmp(const void *k1, const void *k2)
++{
++    const struct filename_trans_key *ft1 = k1;
++    const struct filename_trans_key *ft2 = k2;
++    int v;
++
++    v = ft1->ttype - ft2->ttype;
++    if (v)
++        return v;
++
++    v = ft1->tclass - ft2->tclass;
++    if (v)
++        return v;
++
++    return strcmp(ft1->name, ft2->name);
++}
++
++static const struct hashtab_key_params filenametr_key_params = {
++    .hash = filenametr_hash,
++    .cmp = filenametr_cmp,
++};
++#endif
++
++static bool add_filename_trans(struct policydb *db, const char *s, const char *t, const char *c, const char *d,
++                               const char *o)
++{
++    struct type_datum *src, *tgt, *def;
++    struct class_datum *cls;
++
++    src = symtab_search(&db->p_types, s);
++    if (src == NULL) {
++        pr_warn("source type %s does not exist\n", s);
++        return false;
++    }
++    tgt = symtab_search(&db->p_types, t);
++    if (tgt == NULL) {
++        pr_warn("target type %s does not exist\n", t);
++        return false;
++    }
++    cls = symtab_search(&db->p_classes, c);
++    if (cls == NULL) {
++        pr_warn("class %s does not exist\n", c);
++        return false;
++    }
++    def = symtab_search(&db->p_types, d);
++    if (def == NULL) {
++        pr_warn("default type %s does not exist\n", d);
++        return false;
++    }
++
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0) || defined(KSU_COMPAT_HAS_FILENAME_TRANS_KEY)
++    struct filename_trans_key key;
++    key.ttype = tgt->value;
++    key.tclass = cls->value;
++    key.name = (char *)o;
++
++    struct filename_trans_datum *last = NULL;
++
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0) || defined(KSU_COMPAT_HAS_HASHTAB_KEY_PARAMS)
++    struct filename_trans_datum *trans = policydb_filenametr_search(db, &key);
++#else
++    struct filename_trans_datum *trans = hashtab_search(&db->filename_trans, &key);
++#endif
++    while (trans) {
++        if (ebitmap_get_bit(&trans->stypes, src->value - 1)) {
++            // Duplicate, overwrite existing data and return
++            trans->otype = def->value;
++            return true;
++        }
++        if (trans->otype == def->value)
++            break;
++        last = trans;
++        trans = trans->next;
++    }
++
++    if (trans == NULL) {
++        trans = (struct filename_trans_datum *)kcalloc(1, sizeof(*trans), GFP_KERNEL);
++        if (!trans) {
++            pr_err("add_filename_trans: Failed to alloc datum\n");
++            return false;
++        }
++        struct filename_trans_key *new_key = (struct filename_trans_key *)kzalloc(sizeof(*new_key), GFP_KERNEL);
++        if (!new_key) {
++            pr_err("add_filename_trans: Failed to alloc new_key\n");
++            kfree(trans);
++            return false;
++        }
++        *new_key = key;
++        new_key->name = kstrdup(key.name, GFP_KERNEL);
++        if (!new_key->name) {
++            pr_err("add_filename_trans: Failed to dup name\n");
++            kfree(new_key);
++            kfree(trans);
++            return false;
++        }
++        trans->next = last;
++        trans->otype = def->value;
++        hashtab_insert(&db->filename_trans, new_key, trans, filenametr_key_params);
++    }
++
++    db->compat_filename_trans_count++;
++    return ebitmap_set_bit(&trans->stypes, src->value - 1, 1) == 0;
++#else
++    struct filename_trans key = {
++        .stype = src->value,
++        .ttype = tgt->value,
++        .tclass = cls->value,
++        .name = o,
++    };
++    struct filename_trans_datum *trans = hashtab_search(db->filename_trans, &key);
++    struct filename_trans *new_key;
++    bool new_parent;
++
++    if (trans) {
++        trans->otype = def->value;
++        return true;
++    }
++
++    new_key = kmemdup(&key, sizeof(key), GFP_KERNEL);
++    if (!new_key)
++        return false;
++    new_key->name = kstrdup(o, GFP_KERNEL);
++    trans = kzalloc(sizeof(*trans), GFP_KERNEL);
++    if (!new_key->name || !trans)
++        goto out_free;
++
++    trans->otype = def->value;
++    new_parent = !ebitmap_get_bit(&db->filename_trans_ttypes, key.ttype);
++    if (new_parent && ebitmap_set_bit(&db->filename_trans_ttypes, key.ttype, 1))
++        goto out_free;
++    if (hashtab_insert(db->filename_trans, new_key, trans)) {
++        if (new_parent)
++            ebitmap_set_bit(&db->filename_trans_ttypes, key.ttype, 0);
++        goto out_free;
++    }
++
++    db->len += 5 * sizeof(u32) + strlen(o);
++    return true;
++
++out_free:
++    kfree(trans);
++    kfree(new_key->name);
++    kfree(new_key);
++    return false;
++#endif
++}
++
++static bool add_genfscon(struct policydb *db, const char *fs_name, const char *path, const char *context)
++{
++    return false;
++}
++
++static struct flex_array *extend_type_array(struct flex_array *old, size_t size, unsigned int count)
++{
++    struct flex_array *new = flex_array_alloc(size, count, GFP_KERNEL | __GFP_ZERO);
++    unsigned int i;
++
++    if (!new)
++        return NULL;
++    if (flex_array_prealloc(new, 0, count, GFP_KERNEL | __GFP_ZERO)) {
++        flex_array_free(new);
++        return NULL;
++    }
++
++    for (i = 0; i < count - 1; ++i) {
++        void *element = flex_array_get(old, i);
++
++        if (element)
++            flex_array_put(new, i, element, GFP_KERNEL);
++    }
++    return new;
++}
++
++static bool add_type(struct policydb *db, const char *type_name, bool attr)
++{
++    struct flex_array *new_attrs = NULL;
++    struct flex_array *new_types = NULL;
++    struct flex_array *new_names = NULL;
++    struct ebitmap self_map;
++    struct type_datum *type;
++    char *key;
++    u32 index = db->p_types.nprim;
++    u32 count = index + 1;
++    unsigned int roles = 0;
++
++    if (symtab_search(&db->p_types, type_name))
++        return true;
++
++    key = kstrdup(type_name, GFP_KERNEL);
++    type = kzalloc(sizeof(*type), GFP_KERNEL);
++    ebitmap_init(&self_map);
++    if (!key || !type || !count)
++        goto out_free;
++    new_attrs = extend_type_array(db->type_attr_map_array, sizeof(struct ebitmap), count);
++    new_types = extend_type_array(db->type_val_to_struct_array, sizeof(type), count);
++    new_names = extend_type_array(db->sym_val_to_name[SYM_TYPES], sizeof(key), count);
++    if (!new_attrs || !new_types || !new_names)
++        goto out_free;
++    if (ebitmap_set_bit(&self_map, index, 1))
++        goto out_free;
++
++    for (; roles < db->p_roles.nprim; ++roles) {
++        if (ebitmap_set_bit(&db->role_val_to_struct[roles]->types, index, 1))
++            goto out_free;
++    }
++
++    type->value = count;
++    type->primary = 1;
++    type->attribute = attr;
++    if (symtab_insert(&db->p_types, key, type))
++        goto out_free;
++
++    flex_array_put(new_attrs, index, &self_map, GFP_KERNEL);
++    flex_array_put_ptr(new_types, index, type, GFP_KERNEL);
++    flex_array_put_ptr(new_names, index, key, GFP_KERNEL);
++    flex_array_free(db->type_attr_map_array);
++    flex_array_free(db->type_val_to_struct_array);
++    flex_array_free(db->sym_val_to_name[SYM_TYPES]);
++    db->type_attr_map_array = new_attrs;
++    db->type_val_to_struct_array = new_types;
++    db->sym_val_to_name[SYM_TYPES] = new_names;
++    db->p_types.nprim = count;
++    db->len += strlen(type_name) + 5 * sizeof(u32) + 2 * sizeof(u64) +
++               db->p_roles.nprim * (sizeof(u32) + sizeof(u64));
++    return true;
++
++out_free:
++    while (roles)
++        ebitmap_set_bit(&db->role_val_to_struct[--roles]->types, index, 0);
++    ebitmap_destroy(&self_map);
++    if (new_names)
++        flex_array_free(new_names);
++    if (new_types)
++        flex_array_free(new_types);
++    if (new_attrs)
++        flex_array_free(new_attrs);
++    kfree(type);
++    kfree(key);
++    return false;
++}
++
++static bool set_type_state(struct policydb *db, const char *type_name, bool permissive)
++{
++    struct type_datum *type;
++    if (type_name == NULL) {
++        struct hashtab_node *node;
++        ksu_hashtab_for_each(db->p_types.table, node)
++        {
++            type = (struct type_datum *)(node->datum);
++            if (ebitmap_set_bit(&db->permissive_map, type->value, permissive))
++                pr_info("Could not set bit in permissive map\n");
++        };
++    } else {
++        type = (struct type_datum *)symtab_search(&db->p_types, type_name);
++        if (type == NULL) {
++            pr_info("type %s does not exist\n", type_name);
++            return false;
++        }
++        if (ebitmap_set_bit(&db->permissive_map, type->value, permissive)) {
++            pr_info("Could not set bit in permissive map\n");
++            return false;
++        }
++    }
++    return true;
++}
++
++static void add_typeattribute_raw(struct policydb *db, struct type_datum *type, struct type_datum *attr)
++{
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 1, 0) ||                                                                   \
++    (defined(KSU_COMPAT_HAS_MODERN_POLICYDB) && !defined(KSU_COMPAT_TYPE_ATTR_MAP_ARRAY_NOT_FOUND))
++    struct ebitmap *sattr = &db->type_attr_map_array[type->value - 1];
++#elif defined(KSU_COMPAT_TYPE_ATTR_MAP_ARRAY_NOT_FOUND)
++    /*
++    *  HISI_SELINUX_EBITMAP_RO is Huawei's unique features.
++    *  HKIP_SELINUX_EBITMAP_RO is Honor's rename
++    */
++#ifdef HISI_SELINUX_EBITMAP_RO
++    struct ebitmap *sattr = &db->type_attr_map[type->value - 1], HISI_SELINUX_EBITMAP_RO;
++#else
++    struct ebitmap *sattr = &db->type_attr_map[type->value - 1], HKIP_SELINUX_EBITMAP_RO;
++#endif // #ifndef HISI_SELINUX_EBITMAP_RO
++
++#elif defined(KSU_COMPAT_IS_HISI_LEGACY_HM2)
++    /* EMUI 10+ / HM2 dedicated branch (HKIP is closed, use the original flex_array_get) */
++    struct ebitmap *sattr = flex_array_get(db->type_attr_map_array, type->value - 1);
++#else
++    struct ebitmap *sattr = flex_array_get(db->type_attr_map_array, type->value - 1);
++#endif
++    ebitmap_set_bit(sattr, attr->value - 1, 1);
++
++    struct hashtab_node *node;
++    struct constraint_node *n;
++    struct constraint_expr *e;
++    ksu_hashtab_for_each(db->p_classes.table, node)
++    {
++        struct class_datum *cls = (struct class_datum *)(node->datum);
++        for (n = cls->constraints; n; n = n->next) {
++            for (e = n->expr; e; e = e->next) {
++                if (e->expr_type == CEXPR_NAMES && ebitmap_get_bit(&e->type_names->types, attr->value - 1)) {
++                    ebitmap_set_bit(&e->names, type->value - 1, 1);
++                }
++            }
++        }
++    };
++}
++
++static bool add_typeattribute(struct policydb *db, const char *type, const char *attr)
++{
++    struct type_datum *type_d = symtab_search(&db->p_types, type);
++    if (type_d == NULL) {
++        pr_info("type %s does not exist\n", type);
++        return false;
++    } else if (type_d->attribute) {
++        pr_info("type %s is an attribute\n", attr);
++        return false;
++    }
++
++    struct type_datum *attr_d = symtab_search(&db->p_types, attr);
++    if (attr_d == NULL) {
++        pr_info("attribute %s does not exist\n", type);
++        return false;
++    } else if (!attr_d->attribute) {
++        pr_info("type %s is not an attribute \n", attr);
++        return false;
++    }
++
++    add_typeattribute_raw(db, type_d, attr_d);
++    return true;
++}
++
++//////////////////////////////////////////////////////////////////////////
++
++// Operation on types
++bool ksu_type(struct policydb *db, const char *name, const char *attr)
++{
++    return add_type(db, name, false) && add_typeattribute(db, name, attr);
++}
++
++bool ksu_attribute(struct policydb *db, const char *name)
++{
++    return add_type(db, name, true);
++}
++
++bool ksu_permissive(struct policydb *db, const char *type)
++{
++    return set_type_state(db, type, true);
++}
++
++bool ksu_enforce(struct policydb *db, const char *type)
++{
++    return set_type_state(db, type, false);
++}
++
++bool ksu_typeattribute(struct policydb *db, const char *type, const char *attr)
++{
++    return add_typeattribute(db, type, attr);
++}
++
++bool ksu_exists(struct policydb *db, const char *type)
++{
++    return symtab_search(&db->p_types, type) != NULL;
++}
++
++/* Writers hold the policy mutex or the legacy policy write lock. */
++bool ksu_allow(struct policydb *db, const char *src, const char *tgt, const char *cls, const char *perm)
++{
++    return add_rule(db, src, tgt, cls, perm, AVTAB_ALLOWED, false);
++}
++
++bool ksu_deny(struct policydb *db, const char *src, const char *tgt, const char *cls, const char *perm)
++{
++    return add_rule(db, src, tgt, cls, perm, AVTAB_ALLOWED, true);
++}
++
++bool ksu_auditallow(struct policydb *db, const char *src, const char *tgt, const char *cls, const char *perm)
++{
++    return add_rule(db, src, tgt, cls, perm, AVTAB_AUDITALLOW, false);
++}
++bool ksu_dontaudit(struct policydb *db, const char *src, const char *tgt, const char *cls, const char *perm)
++{
++    return add_rule(db, src, tgt, cls, perm, AVTAB_AUDITDENY, true);
++}
++
++// Extended permissions access vector rules
++bool ksu_allowxperm(struct policydb *db, const char *src, const char *tgt, const char *cls, const char *range)
++{
++    return add_xperm_rule(db, src, tgt, cls, range, AVTAB_XPERMS_ALLOWED, false);
++}
++
++bool ksu_auditallowxperm(struct policydb *db, const char *src, const char *tgt, const char *cls, const char *range)
++{
++    return add_xperm_rule(db, src, tgt, cls, range, AVTAB_XPERMS_AUDITALLOW, false);
++}
++
++bool ksu_dontauditxperm(struct policydb *db, const char *src, const char *tgt, const char *cls, const char *range)
++{
++    return add_xperm_rule(db, src, tgt, cls, range, AVTAB_XPERMS_DONTAUDIT, false);
++}
++
++// Type rules
++bool ksu_type_transition(struct policydb *db, const char *src, const char *tgt, const char *cls, const char *def,
++                         const char *obj)
++{
++    if (obj) {
++        return add_filename_trans(db, src, tgt, cls, def, obj);
++    } else {
++        return add_type_rule(db, src, tgt, cls, def, AVTAB_TRANSITION);
++    }
++}
++
++bool ksu_type_change(struct policydb *db, const char *src, const char *tgt, const char *cls, const char *def)
++{
++    return add_type_rule(db, src, tgt, cls, def, AVTAB_CHANGE);
++}
++
++bool ksu_type_member(struct policydb *db, const char *src, const char *tgt, const char *cls, const char *def)
++{
++    return add_type_rule(db, src, tgt, cls, def, AVTAB_MEMBER);
++}
++
++// File system labeling
++bool ksu_genfscon(struct policydb *db, const char *fs_name, const char *path, const char *ctx)
++{
++    return add_genfscon(db, fs_name, path, ctx);
++}
+diff --git a/kernel/sulog/event.c b/kernel/sulog/event.c
+index 57b2b82..29da02e 100644
+--- a/kernel/sulog/event.c
++++ b/kernel/sulog/event.c
+@@ -2,7 +2,11 @@
+ #include <linux/compat.h>
+ #include <linux/cred.h>
+ #include <linux/gfp.h>
++#if __has_include(<linux/minmax.h>)
+ #include <linux/minmax.h>
++#else
++#include <linux/kernel.h>
++#endif
+ #include <linux/overflow.h>
+ #include <linux/sched/signal.h>
+ #include <linux/slab.h>
+diff --git a/kernel/supercall/dispatch.c b/kernel/supercall/dispatch.c
+index 2252364..051277d 100644
+--- a/kernel/supercall/dispatch.c
++++ b/kernel/supercall/dispatch.c
+@@ -3,6 +3,8 @@
+ #include <linux/kallsyms.h>
+ #include <linux/mm.h>
+ #include <linux/ratelimit.h>
++#include <linux/sched/signal.h>
++#include <linux/sched/task.h>
+ #include <linux/string.h>
+ #include <linux/slab.h>
+ #include <linux/uaccess.h>
+diff --git a/kernel/supercall/supercall.c b/kernel/supercall/supercall.c
+index 8624a8e..b0a115d 100644
+--- a/kernel/supercall/supercall.c
++++ b/kernel/supercall/supercall.c
+@@ -7,6 +7,7 @@
+ #include <linux/pid.h>
+ #include <linux/slab.h>
+ #include <linux/syscalls.h>
++#include "legacy_419.h"
+ #include <linux/task_work.h>
+ #include <linux/uaccess.h>
+ #include <linux/version.h>

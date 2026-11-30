@@ -1,0 +1,81 @@
+{
+  "rom": "lmi HyperOS OS4.0.1.0.XJKCNXM Android 17",
+  "boot_header_version": 2,
+  "page_size": 4096,
+  "kernel_size": 47183888,
+  "ramdisk_size": 1327613,
+  "files": {
+    "boot-original.img": {
+      "size": 134217728,
+      "sha256": "31cbb0bf829785998394c2cd7b8d6126236bc758b0f4c5ea4f9870745fde67c2"
+    },
+    "dtbo-partition-original.img": {
+      "size": 33554432,
+      "sha256": "3fc2070d8613006f98d5e989165d45a1b7fb2b077888c21e12f98a11c9162f1d"
+    },
+    "kernel": {
+      "size": 47183888,
+      "sha256": "ea570633c079568c5c9914f04be6edb6db4ab377536cf408d1465d89101fbcdd"
+    },
+    "ramdisk.cpio.compressed": {
+      "size": 1327613,
+      "sha256": "38c3fffdd4431fd50029371a7c2dc2d7291c8bcf85abb829e74e799589446191"
+    },
+    "dtb": {
+      "size": 1632967,
+      "sha256": "bb24aed5b927f63c587f89971d7f9f91fdbdffd4af7c3ddfe276346d3afbb289"
+    }
+  },
+  "kernel_magic": "00009e14000000000000080000000000",
+  "kernel_compression": "raw ARM64 Image",
+  "linux_banners": [
+    "4.19.325-cip136-st20-perf-gc17f7e074757"
+  ],
+  "embedded_config": true,
+  "config_identity": [
+    "CONFIG_LOCALVERSION=\"-IMMENSITY-X\"",
+    "CONFIG_LOCALVERSION_AUTO=y"
+  ],
+  "dtbo_header": {
+    "total_size": 12330818,
+    "entry_count": 27,
+    "page_size": 4096
+  },
+  "source_base": "c17f7e0747570187382643c8506c283cc2776245",
+  "cip137_commit": "1bb512106982a56a0eb71afb604bb3afa03d1d46",
+  "cip_integration_commit": "aba36478fc68bb662a7adfe9f81c308e9e619f62",
+  "susfs_integration_commit": "7d964c8737e20b6cf5c00d7c3542ebbf9c753fbe",
+  "finasu": {
+    "tag": "v1.8.1",
+    "commit": "652b7bc0849deb2ac49d84a208823cae72f338d3",
+    "manager_apk_sha256": "649a56039b61579dbf098c0257b519add992894e552b346aa917c8c57e3e0acb",
+    "manager_certificate_size": "0x02cc",
+    "manager_certificate_sha256": "2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458"
+  },
+  "susfs_version": "v2.4.0",
+  "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-rom401-r1",
+  "source_binary_match": "Git revision and kernel maintenance suffix matched; a byte-identical rebuild is not claimed.",
+  "integration_files": {
+    "build_kernel.sh": "30558811d8e42a2235b2fa637d06f77d726881893d92a80544f54768385c8530",
+    "scripts/build-kernel.patch": "7266f23abc1a54fbc7b20b59324a5bc011f71381fcc10b23ca3257826cb9930e",
+    "scripts/finasu-4.19-arm64-blocks.patch": "35b539e14876c980034797f0a220c721d5e6ca830a26e673f3f9084ac29e5021",
+    "scripts/finasu-4.19-port.patch": "6ee3ba7ac6b521c035e4a06e1ba7320223948e9c7d3d5046202abfed643d99f3",
+    "scripts/finasu-4.19-selinux-query.patch": "f45f2408f76c2f0e71a419e7999f5b08d803823ae53574fa143b981e48da9299",
+    "scripts/finasu-4.19-susfs.patch": "361edc5d7056947bfdd9da9905c1e5ad82e9e09555374e2ee86f715228e16bea",
+    "scripts/finasu-4.19.patch": "50062be1361e9ef1e033cbe44d0bfad6d775a912048091436397bcfbd7f99928",
+    "scripts/lmi-4.19-kernel-apis.patch": "62351ad9ef37f94a046cb8c378924658404ded3560114beae8312bada86ab42a",
+    "scripts/lmi-4.19-selinux-query.patch": "3ae163bfff71e492440035f3a597f6fae2d36cd7f33c1aa9a1756abd132d2bd5",
+    "scripts/lmi-4.19-susfs-kernel.patch": "e4fed1bf29163ea0c9a44cdd6dde0fc710fd7d744fdf9f339a992fbeb2a38872",
+    "scripts/lmi-rom401-cip137.patch": "818db6c834e61f8257f1a893ff2391f323fd834e6e728d7ac7e4a9a5cb6a403d",
+    "scripts/fix-lmi-installer.py": "eec3ea7cd1a44c0d951c6fc16c5030d8a6d84f362e9df227f534d47faa03fd41"
+  },
+  "susfs_source_commit": "6205b1e5c24710b3b07505a2e6984dbba7dcf6a6",
+  "validation": {
+    "source_patch_stack": "passed",
+    "build_script_syntax": "passed",
+    "workflow_lint": "passed",
+    "official_manager_signature": "passed",
+    "full_kernel_build": "pending",
+    "device_flash_and_boot": "pending"
+  }
+}

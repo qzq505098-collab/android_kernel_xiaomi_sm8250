@@ -1,0 +1,107 @@
+name: Build ROM401 lmi FinaSU SUSFS CIP137
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lmi-rom401-cip137-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ROM401 lmi HyperOS CIP137
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      FINASU_TAG: v1.8.1
+      FINASU_COMMIT: 652b7bc0849deb2ac49d84a208823cae72f338d3
+      FINASU_CERT_SIZE: '0x02cc'
+      FINASU_CERT_SHA256: 2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Install kernel build dependencies
+        timeout-minutes: 10
+        run: |
+          nproc
+          sudo sed -i \
+            -e 's|mirror+file:/etc/apt/apt-mirrors.txt|https://azure.archive.ubuntu.com/ubuntu|g' \
+            -e 's|mirror+file:/etc/apt/apt-security-mirrors.txt|https://azure.archive.ubuntu.com/ubuntu|g' \
+            /etc/apt/sources.list.d/ubuntu.sources
+          apt_options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          sudo apt-get "${apt_options[@]}" update
+          sudo apt-get "${apt_options[@]}" install -y bc binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi \
+            bison build-essential ccache cpio curl flex gawk gcc-aarch64-linux-gnu \
+            gcc-arm-linux-gnueabi gperf libelf-dev libncurses-dev libssl-dev \
+            libxml2-utils lz4 lzop python-is-python3 rsync unzip zip zlib1g-dev
+
+      - name: Fetch and verify the pinned toolchain
+        run: |
+          toolchain="$RUNNER_TEMP/Clang-16.0.6-20260807.tar.gz"
+          curl -fsSL --retry 3 -o "$toolchain" \
+            https://github.com/ZyCromerZ/Clang/releases/download/16.0.6-20260807-release/Clang-16.0.6-20260807.tar.gz
+          echo "c11341a58e15cebc4e25472291791ae6a5dceb3675c9dfde2cb035ad893b6ae0  $toolchain" | sha256sum -c -
+          mkdir -p "$HOME/zyc-clang"
+          tar -xzf "$toolchain" -C "$HOME/zyc-clang"
+
+      - name: Fetch and verify the lmi MIUI template
+        run: |
+          template="$RUNNER_TEMP/lmi-miui-template.zip"
+          curl -fsSL --retry 3 -o "$template" \
+            https://github.com/AstideLabs/android_kernel_xiaomi_sm8250/releases/download/v20260821-a8adb967/APTKernel_MIUI_lmi_NoKernelSU_20260821_101027_anykernel3_a8adb967.zip
+          echo "c0d4431f658018a97c4d64b93f7f7ca6797cdb516526deb61b4fdb76f204910a  $template" | sha256sum -c -
+          echo "FINASU_ANYKERNEL_ARCHIVE=$template" >> "$GITHUB_ENV"
+
+      - name: Restore kernel compiler cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/ccache_mikernel
+          key: lmi-rom401-clang16-miui-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lmi-rom401-clang16-miui-
+
+      - name: Compile and verify the lmi HyperOS kernel
+        run: |
+          ccache --max-size 2G
+          bash build_kernel.sh lmi finasu-susfs miui
+          grep -qx '4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-rom401-r1' out_miui/include/config/kernel.release
+          for symbol in kernelsu_init susfs_init susfs_security_context_to_sid susfs_security_compute_av_user ksu_selinux_hide_init; do
+            grep -Eq " [tT] ${symbol}$" out_miui/System.map
+          done
+          packages=(APTKernel_MIUI_lmi_FinaSU-*-SUSFS-*.zip)
+          test "${#packages[@]}" -eq 1
+          unzip -t "${packages[0]}"
+          sha256sum "${packages[0]}" > "${packages[0]}.sha256"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lmi-rom401-finasu-susfs-cip137-miui
+          path: |
+            APTKernel_MIUI_lmi_FinaSU-*-SUSFS-*.zip
+            APTKernel_MIUI_lmi_FinaSU-*-SUSFS-*.zip.sha256
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Save build configuration and linked symbols
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lmi-rom401-cip137-build-info
+          path: |
+            out_miui/.config
+            out_miui/System.map
+            out_miui/include/config/kernel.release
+            out_miui/include/generated/utsrelease.h
+          include-hidden-files: true
+          if-no-files-found: warn
+
+      - name: Save kernel compiler cache
+        if: always()
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/ccache_mikernel
+          key: lmi-rom401-clang16-miui-${{ github.run_id }}-${{ github.run_attempt }}

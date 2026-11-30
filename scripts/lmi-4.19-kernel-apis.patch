@@ -1,0 +1,105 @@
+diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
+--- a/security/selinux/selinuxfs.c
++++ b/security/selinux/selinuxfs.c
+@@ -2133,6 +2133,21 @@
+ struct vfsmount *selinuxfs_mount;
+ struct path selinux_null;
+ 
++#ifdef CONFIG_KSU_LEGACY_419
++/* Share the policy-load lock used by sel_write_load and SELinux booleans. */
++struct mutex *ksu_selinuxfs_policy_mutex(void);
++struct mutex *ksu_selinuxfs_policy_mutex(void)
++{
++	struct vfsmount *mnt = READ_ONCE(selinuxfs_mount);
++	struct selinux_fs_info *fsi;
++
++	if (IS_ERR_OR_NULL(mnt))
++		return NULL;
++	fsi = mnt->mnt_sb->s_fs_info;
++	return fsi ? &fsi->mutex : NULL;
++}
++#endif
++
+ static int __init init_sel_fs(void)
+ {
+ 	struct qstr null_name = QSTR_INIT(NULL_FILE_NAME,
+diff --git a/fs/namespace.c b/fs/namespace.c
+--- a/fs/namespace.c
++++ b/fs/namespace.c
+@@ -1942,6 +1942,34 @@
+ out:
+ 	return retval;
+ }
++
++#ifdef CONFIG_KSU_LEGACY_419
++int path_umount(struct path *path, int flags);
++int path_umount(struct path *path, int flags)
++{
++	struct mount *mnt = real_mount(path->mnt);
++	int ret = -EINVAL;
++
++	if (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
++		goto out;
++	if (!may_mount()) {
++		ret = -EPERM;
++		goto out;
++	}
++	if (path->dentry != path->mnt->mnt_root || !check_mnt(mnt) ||
++	    (mnt->mnt.mnt_flags & MNT_LOCKED))
++		goto out;
++	if ((flags & MNT_FORCE) && !capable(CAP_SYS_ADMIN)) {
++		ret = -EPERM;
++		goto out;
++	}
++	ret = do_umount(mnt, flags);
++out:
++	dput(path->dentry);
++	mntput_no_expire(mnt);
++	return ret;
++}
++#endif
+ 
+ SYSCALL_DEFINE2(umount, char __user *, name, int, flags)
+ {
+@@ -3093,6 +3121,20 @@
+  * Therefore, if this magic number is present, it carries no information
+  * and must be discarded.
+  */
++#ifdef CONFIG_KSU_LEGACY_419
++int ksu_legacy_make_mount_private(struct path *path);
++int ksu_legacy_make_mount_private(struct path *path)
++{
++	int ret = security_sb_mount(NULL, path, NULL, MS_PRIVATE | MS_REC, NULL);
++
++	if (ret)
++		return ret;
++	if (!may_mount())
++		return -EPERM;
++	return do_change_type(path, MS_PRIVATE | MS_REC);
++}
++#endif
++
+ long do_mount(const char *dev_name, const char __user *dir_name,
+ 		const char *type_page, unsigned long flags, void *data_page)
+ {
+diff --git a/fs/read_write.c b/fs/read_write.c
+--- a/fs/read_write.c
++++ b/fs/read_write.c
+@@ -586,15 +586,15 @@
+ 	return ret;
+ }
+ 
+-#ifdef CONFIG_KSU
++#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_LEGACY_419)
+ extern struct static_key_true ksu_is_init_rc_hook_enabled;
+ extern __attribute__((cold)) int ksu_handle_sys_read(unsigned int fd);
+ #endif
+ SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
+ {
+-#ifdef CONFIG_KSU
++#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_LEGACY_419)
+ 	if (static_branch_unlikely(&ksu_is_init_rc_hook_enabled))
+ 		ksu_handle_sys_read(fd);
+ #endif
+ 	return ksys_read(fd, buf, count);
+ }
