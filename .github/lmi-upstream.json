@@ -26,7 +26,7 @@
   },
   "checked_month": "2026-12",
   "last_success": {
-    "fingerprint": "ca6fe19419f2874525f0081de04ae66b6e9b674d4fce3346a5185c7730b36f6f",
+    "fingerprint": "09db58218ee91bcbe10d3b93db57bd9cd1199d0e55bced1d7cac753b2a4a9abe",
     "compiled_source": "b0567adfb8728f109e566f6836ddb974baa679c2",
     "run_url": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46667173251",
     "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r2",
