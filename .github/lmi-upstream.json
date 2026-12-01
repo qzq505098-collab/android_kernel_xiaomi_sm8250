@@ -26,14 +26,13 @@
   },
   "checked_month": "2026-12",
   "last_success": {
-    "fingerprint": "3ecd980b90eed5256ade52fdd2c0e7d02f05fa3c47b049c7f00531ecc75ef86f",
-    "compiled_source": "f3a228c4a88b119437963e80292137378629d90a",
-    "run_url": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46593333178",
-    "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r1",
-    "package": "APTKernel_MIUI_lmi_FinaSU-v1.8.1-SUSFS-v2.4.0-SELinuxQuery_20261201_065251_anykernel3_f3a228c4.zip",
-    "sha256": "478e08c5ef6e98d240c9bf0fc53b6d716149ad48f32b08af36676c828e9c5cf9",
+    "fingerprint": "be67da75fd2c508d237d26d6bb443b08253206921556e88b760532cd621d4dd9",
+    "compiled_source": "b0567adfb8728f109e566f6836ddb974baa679c2",
+    "run_url": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46667173251",
+    "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r2",
+    "package": "APTKernel_MIUI_lmi_FinaSU-v1.8.1-SUSFS-v2.4.0-SELinuxQuery_20261201_144140_anykernel3_b0567adf.zip",
+    "sha256": "47635586c50d7bc80853267b428c5eb3d78e19fa092e270a00d2a19dc126ded8",
     "device_tested": false,
-    "completed_at": "2026-12-01T06:52:55.311890+00:00",
-    "documentation_only_followup": true
+    "completed_at": "2026-12-01T14:41:44.265178+00:00"
   }
 }
