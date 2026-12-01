@@ -160,6 +160,38 @@ def configure_git():
     git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
 
 
+def commit_candidate(plan):
+    if plan["kernel_sha"] != plan["kernel_previous"]:
+        # The tested tree preserves our integrations; both parents preserve the
+        # actual upstream ancestry for GitHub comparisons and subsequent ports.
+        parent = git("rev-parse", "HEAD").decode().strip()
+        tree = git("write-tree").decode().strip()
+        candidate = git("commit-tree", tree, "-p", parent, "-p", revision(plan["kernel_sha"]),
+                        data=b"Merge kernel upstream with lmi integration [skip ci]\n").decode().strip()
+        git("update-ref", "HEAD", candidate, parent)
+    elif subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode:
+        git("commit", "-m", "ci: Prepare pinned upstream inputs [skip ci]")
+    return git("rev-parse", "HEAD").decode().strip()
+
+
+def bundle_candidate(plan, destination):
+    revisions = [plan["base"] + "..HEAD"]
+    if plan["kernel_sha"] != plan["kernel_previous"]:
+        # The upstream tip is fetched separately by the receiver. Do not copy
+        # a shallow upstream history into the bundle without its boundaries.
+        revisions.append("^" + revision(plan["kernel_sha"]))
+    git("bundle", "create", str(destination), *revisions)
+
+
+def receive_candidate(result, bundle):
+    prerequisite = result.get("upstream_prerequisite")
+    if prerequisite:
+        repository = result["state"]["kernel_upstream"]["repository"]
+        git("fetch", "--no-tags", "--depth=1", "https://github.com/" + repository + ".git", revision(prerequisite))
+    git("bundle", "verify", str(bundle))
+    git("fetch", str(bundle), revision(result["candidate"]))
+
+
 def prepare():
     plan = plan_from_env()
     configure_git()
@@ -170,9 +202,7 @@ def prepare():
     state["finasu"] = plan["finasu"]
     save(STATE, state)
     git("add", "-f", str(STATE))
-    if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode:
-        git("commit", "-m", "ci: Prepare pinned upstream inputs [skip ci]")
-    compiled_source = git("rev-parse", "HEAD").decode().strip()
+    compiled_source = commit_candidate(plan)
     destination = Path(os.environ["RUNNER_TEMP"])
     apk, template = destination / "finasu-manager.apk", destination / "lmi-miui-template.zip"
     download(plan["finasu"]["apk"], apk)
@@ -192,15 +222,22 @@ def finalize():
     if not re.fullmatch(r"4\.19\.\d+-cip\d+" + re.escape(expected), release) or len(release) > 64:
         raise ValueError("Unexpected kernel release: " + release)
     config = Path("out_miui/.config").read_text()
-    for option in ("KSU", "KSU_LEGACY_419", "KSU_HOOK_TRACEPOINT", "KSU_SUSFS", "MACH_XIAOMI_LMI"):
+    for option in ("KSU", "KSU_LEGACY_419", "KSU_HOOK_TRACEPOINT", "KSU_SUSFS", "MACH_XIAOMI_LMI",
+                   "TECHPACK_CAMERA_XIAOMI", "TOUCHSCREEN_FTS", "FINGERPRINT_GOODIX_FOD", "MIHW",
+                   "MILLET_CORE", "MILLET_SIG", "MILLET_BINDER_GKI", "MI_RECLAIM", "RTMM", "BOOT_INFO", "HWCONF_MANAGER"):
         if not re.search(r"^CONFIG_" + option + "=y$", config, re.M):
             raise ValueError("Missing required config: " + option)
+    if 'CONFIG_STATIC_USERMODEHELPER_PATH="/system/bin/micd"' not in config:
+        raise ValueError("Missing HyperOS usermode helper path")
     if "# CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER is not set" not in config:
         raise ValueError("Unexpected priority UID filter setting")
     symbols = Path("out_miui/System.map").read_text()
-    for symbol in ("kernelsu_init", "susfs_init", "susfs_security_context_to_sid", "susfs_security_compute_av_user", "ksu_selinux_hide_init", "ksu_seccomp_allow_driver_install"):
+    for symbol in ("kernelsu_init", "susfs_init", "susfs_security_context_to_sid", "susfs_security_compute_av_user",
+                   "ksu_selinux_hide_init", "ksu_seccomp_allow_driver_install", "mi_reclaim_global", "reclaim_global"):
         if not re.search(r" [tT] " + symbol + r"$", symbols, re.M):
             raise ValueError("Missing linked function: " + symbol)
+    if not re.search(r" [a-zA-Z] __tracepoint_android_vh_do_send_sig_info$", symbols, re.M):
+        raise ValueError("Missing HyperOS signal tracepoint")
     packages = list(Path.cwd().glob("APTKernel_MIUI_lmi_FinaSU-*-SUSFS-*.zip"))
     if len(packages) != 1:
         raise ValueError("Expected exactly one MIUI AnyKernel package")
@@ -225,8 +262,9 @@ def finalize():
     git("commit", "-m", "ci: Record successful lmi upstream build [skip ci]")
     artifact = Path(os.environ["RUNNER_TEMP"]) / "lmi-promotion"
     artifact.mkdir()
-    save(artifact / "result.json", {"base": plan["base"], "candidate": git("rev-parse", "HEAD").decode().strip(), "state": state})
-    git("bundle", "create", str(artifact / "candidate.bundle"), plan["base"] + "..HEAD")
+    save(artifact / "result.json", {"base": plan["base"], "candidate": git("rev-parse", "HEAD").decode().strip(), "state": state,
+        "upstream_prerequisite": plan["kernel_sha"] if plan["kernel_sha"] != plan["kernel_previous"] else None})
+    bundle_candidate(plan, artifact / "candidate.bundle")
     note(f"Verified `{release}`\n\nZIP SHA256: `{digest}`\n\nAutomatic builds are compile-checked; the existing device-tested Release is retained.")
 
 
@@ -236,8 +274,7 @@ def promote():
     current = api(f"/repos/{repo}/git/ref/heads/{urllib.parse.quote(branch, safe='/')}")["object"]["sha"]
     if current != result["base"]:
         raise RuntimeError("The source branch changed while building; no overwrite was attempted")
-    git("bundle", "verify", str(Path(os.environ["PROMOTION_DIR"], "candidate.bundle")))
-    git("fetch", str(Path(os.environ["PROMOTION_DIR"], "candidate.bundle")), revision(result["candidate"]))
+    receive_candidate(result, Path(os.environ["PROMOTION_DIR"], "candidate.bundle"))
     branch_ref = "refs/heads/" + branch
     # Authentication stays in the environment-backed askpass helper, never in command arguments.
     askpass = Path(os.environ["RUNNER_TEMP"]) / "lmi-git-askpass.sh"

@@ -143,15 +143,20 @@ class AutomationTests(unittest.TestCase):
             self.assertIn("rom=custom", content)
             self.assertEqual((candidate / "build_kernel.sh").read_text(), "tested ROM recipe\n")
             self.assertFalse((candidate / ".github/workflows/unwanted.yml").exists())
-            git_at(candidate, "commit", "-qm", "ported candidate")
-            sha = git_at(candidate, "rev-parse", "HEAD")
+            with cwd(candidate):
+                sha = upstream.commit_candidate({"kernel_previous": old, "kernel_sha": new})
+            self.assertEqual(git_at(candidate, "rev-parse", "HEAD^1"), base)
+            self.assertEqual(git_at(candidate, "rev-parse", "HEAD^2"), new)
+            self.assertEqual(git_at(candidate, "merge-base", "--is-ancestor", new, sha), "")
             bundle = root / "candidate.bundle"
-            git_at(candidate, "bundle", "create", str(bundle), base + "..HEAD")
+            with cwd(candidate):
+                upstream.bundle_candidate({"base": base, "kernel_previous": old, "kernel_sha": new}, bundle)
             receiver.mkdir()
             git_at(receiver, "init", "-q")
             git_at(receiver, "fetch", "--depth=1", candidate.as_uri(), base)
-            git_at(receiver, "bundle", "verify", str(bundle))
-            git_at(receiver, "fetch", str(bundle), sha)
+            with cwd(receiver), patch.object(upstream, "git", side_effect=local_git):
+                upstream.receive_candidate({"candidate": sha, "upstream_prerequisite": new,
+                    "state": {"kernel_upstream": {"repository": "Fixture/Kernel"}}}, bundle)
             self.assertEqual(git_at(receiver, "rev-parse", "FETCH_HEAD"), sha)
             # A conflicting future port must leave the branch and checkpoint unadvanced.
             git_at(candidate, "reset", "--hard", base)
