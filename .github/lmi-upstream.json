@@ -9,12 +9,12 @@
     "sync_policy": "three-way port of changes AFTER the initial monitoring checkpoint onto the tested ROM source; not a replacement by the incompatible upstream tree"
   },
   "finasu": {
-    "tag": "v1.8.1",
-    "commit": "652b7bc0849deb2ac49d84a208823cae72f338d3",
     "apk": {
-      "url": "https://github.com/LyraVoid/FinaSU/releases/download/v1.8.1/FinaSU_v1.8.1_33241-release.apk",
-      "sha256": "649a56039b61579dbf098c0257b519add992894e552b346aa917c8c57e3e0acb"
-    }
+      "sha256": "649a56039b61579dbf098c0257b519add992894e552b346aa917c8c57e3e0acb",
+      "url": "https://github.com/LyraVoid/FinaSU/releases/download/v1.8.1/FinaSU_v1.8.1_33241-release.apk"
+    },
+    "commit": "652b7bc0849deb2ac49d84a208823cae72f338d3",
+    "tag": "v1.8.1"
   },
   "template": {
     "url": "https://github.com/AstideLabs/android_kernel_xiaomi_sm8250/releases/download/v20260821-a8adb967/APTKernel_MIUI_lmi_NoKernelSU_20260821_101027_anykernel3_a8adb967.zip",
