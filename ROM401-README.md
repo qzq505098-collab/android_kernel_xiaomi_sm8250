@@ -44,3 +44,5 @@ bash build_kernel.sh lmi finasu-susfs miui
 完整编译和产物校验状态见 Actions 与 `latest-upstream-manifest.json`。这一新源码基线尚未实机刷写。旧版 ROM401 的开机、Root 和 SELinux 查询测试不作为本版实机结论。
 
 SUSFS priority UID filter 保持关闭；编译使用 Actions 保存的实际 `.config`。
+
+本版 [完整编译](https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46593333178)和实际产物核验已通过，详情见 `latest-upstream-manifest.json`。实机状态仍为未测试。

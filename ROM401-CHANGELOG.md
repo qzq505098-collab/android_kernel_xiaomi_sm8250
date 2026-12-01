@@ -7,4 +7,7 @@
 - TWRP 安装器沿用独立属性脚本和 APEX 兼容处理。
 - 显示版本改为 `upstream-r1`；此前 ROM401 r2 Release 继续保留。
 
-新基线验证：完整编译待完成，实机未测试。
+新基线验证：[完整编译及自动源码回写](https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46593333178)通过；实际配置、关键符号、ZIP 和 TWRP 安装器静态检查通过。此基线尚未实机刷写，原 ROM401 r2 Release 不受影响。
+
+- 补齐 Binder 延后关闭文件引用的辅助 API、HyperOS 内存回收与信号钩子、设备树构建和 DTBO 打包工具。
+- 接回小米显示通知、亮度/PCC 与 sysfs 控制、低功耗屏蔽和触摸 boost 的实际实现，保留上游 DRM 日志及 CPU boost 主流程。
