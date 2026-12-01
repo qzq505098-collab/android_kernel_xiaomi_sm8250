@@ -11,3 +11,10 @@
 
 - 补齐 Binder 延后关闭文件引用的辅助 API、HyperOS 内存回收与信号钩子、设备树构建和 DTBO 打包工具。
 - 接回小米显示通知、亮度/PCC 与 sysfs 控制、低功耗屏蔽和触摸 boost 的实际实现，保留上游 DRM 日志及 CPU boost 主流程。
+
+## upstream-r2 诊断候选
+
+- upstream-r1 收到停在 Redmi 标志的实机反馈，用户已恢复原厂内核。
+- 将设备树编译器从上游 DTC 1.4.6 恢复到原成功版 DTC 1.7.0，并校验 DTB/DTBO 与实测基准一致。
+- 接回 lmi `ramoops_memreserve` 参数和日志平台设备，便于保留早期启动故障日志。
+- 此候选尚未实机验证，不能据编译成功认定停屏已修复。

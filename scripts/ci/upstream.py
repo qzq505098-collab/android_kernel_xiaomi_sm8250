@@ -16,12 +16,13 @@ import urllib.request
 from zipfile import ZipFile
 
 from asset_tools import certificate, download
+from lmi_device_tree import verify_lmi_device_trees
 
 STATE = Path(".github/lmi-upstream.json")
 FINASU = "LyraVoid/FinaSU"
 OWNED = [".github", "build_kernel.sh", "README.md", "ROM401-README.md",
          "ROM401-CHANGELOG.md", "AUTOMATION.md", "rom401-kernel-manifest.json", "latest-upstream-manifest.json",
-         "scripts/ci", "scripts/fix-lmi-installer.py", "arch/arm64/configs/lmi_defconfig"]
+         "scripts/ci", "scripts/dtc", "scripts/fix-lmi-installer.py", "arch/arm64/configs/lmi_defconfig"]
 
 
 def api(path, *, method="GET", data=None, missing=False):
@@ -218,7 +219,7 @@ def prepare():
 def finalize():
     plan = plan_from_env()
     release = Path("out_miui/include/config/kernel.release").read_text().strip()
-    expected = f"-APT-lmi-FinaSU-{plan['finasu']['tag']}-SUSFS-v2.4.0-upstream-r1"
+    expected = f"-APT-lmi-FinaSU-{plan['finasu']['tag']}-SUSFS-v2.4.0-upstream-r2"
     if not re.fullmatch(r"4\.19\.\d+-cip\d+" + re.escape(expected), release) or len(release) > 64:
         raise ValueError("Unexpected kernel release: " + release)
     config = Path("out_miui/.config").read_text()
@@ -233,7 +234,7 @@ def finalize():
         raise ValueError("Unexpected priority UID filter setting")
     symbols = Path("out_miui/System.map").read_text()
     for symbol in ("kernelsu_init", "susfs_init", "susfs_security_context_to_sid", "susfs_security_compute_av_user",
-                   "ksu_selinux_hide_init", "ksu_seccomp_allow_driver_install", "mi_reclaim_global", "reclaim_global"):
+                   "ksu_selinux_hide_init", "ksu_seccomp_allow_driver_install", "mi_reclaim_global", "reclaim_global", "ramoops_memreserve", "msm_register_ramoops_device"):
         if not re.search(r" [tT] " + symbol + r"$", symbols, re.M):
             raise ValueError("Missing linked function: " + symbol)
     if not re.search(r" [a-zA-Z] __tracepoint_android_vh_do_send_sig_info$", symbols, re.M):
@@ -243,6 +244,7 @@ def finalize():
         raise ValueError("Expected exactly one MIUI AnyKernel package")
     package = packages[0]
     with ZipFile(package) as archive:
+        verify_lmi_device_trees(archive.read("kernels/miui/dtb"), archive.read("kernels/miui/dtbo.img"))
         if archive.testzip() is not None or b"Linux version " + release.encode() not in archive.read("kernels/miui/Image"):
             raise ValueError("ZIP integrity or kernel identity mismatch")
         helper = archive.read("tools/getprop.sh")

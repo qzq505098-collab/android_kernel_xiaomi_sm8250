@@ -11,63 +11,36 @@
   "finasu_tag": "v1.8.1",
   "finasu_commit": "652b7bc0849deb2ac49d84a208823cae72f338d3",
   "susfs": "v2.4.0",
-  "kernel_suffix": "upstream-r1",
+  "kernel_suffix": "upstream-r2",
   "validation": {
-    "full_build": "passed",
-    "kernel_version_and_zip_integrity": "passed",
-    "actual_lmi_hardware_config": "passed",
-    "HyperOS_millet_reclaim_symbols": "passed",
-    "FinaSU_SUSFS_SELinux_seccomp_symbols": "passed",
-    "TWRP_installer_static_checks": "passed",
-    "Xiaomi_display_brightness_PCC_notifier_idle_touch_symbols": "passed",
+    "full_build": "pending",
     "device_tested": false,
-    "device_boot": "failed_reported",
-    "boot_failure_report": {
-      "date": "2026-12-01",
-      "symptom": "Stuck at Redmi logo after flashing upstream-r1",
-      "recovery": "User restored previous kernel and booted successfully",
-      "diagnosis": "Pending previous-boot logs and source comparison"
-    }
+    "device_boot": "pending"
   },
   "integration_files": {
-    "build_kernel.sh": "402565bb0356184984d24824ed11b2d04e3f15e6dd59ed42c09b1c3128f45179",
+    "build_kernel.sh": "5ab63b29c054eee4dab6fd99ecb391f2d14aac1bac0c6d4b31f0e852c071f9ea",
     "scripts/fix-lmi-installer.py": "eb42c25cb475857eac6870eccf5e62ec8ca1d1cab0a553e8650a49b64c97968f",
     "scripts/lmi-4.19-kernel-apis.patch": "1b3aa7c088c04052c31d7719e3f01f62d3f0ceed79c27b7e848b33de3de9b4c1",
     "scripts/lmi-4.19-susfs-kernel.patch": "56667ad21e392dccb05ecc0ccfe374bac5ed39d7e57589ffb488fdaa0d489ba8",
     "scripts/lmi-4.19-selinux-query.patch": "712612081725560360c8e889d1add89c0effaeb860c8910be6ced58c59b12ec7",
-    "scripts/lmi-4.19-seccomp-install.patch": "d4878000e818971bfad5ca4d77e0ef16d8f2f99e99bb882108b2f26d995502cf"
+    "scripts/lmi-4.19-seccomp-install.patch": "d4878000e818971bfad5ca4d77e0ef16d8f2f99e99bb882108b2f26d995502cf",
+    "scripts/ci/upstream.py": "31b32807d71401c05064e2696f4252215b45b0c06e33926b3dd918d8b5ab1f24"
   },
-  "build_provenance": {
-    "fingerprint": "afbc7b370305fa63d2b792f6c3bf85989dc14fea1399c1211182fe2f09049c30",
-    "compiled_source": "f3a228c4a88b119437963e80292137378629d90a",
-    "run_url": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46593333178",
-    "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r1",
-    "package": "APTKernel_MIUI_lmi_FinaSU-v1.8.1-SUSFS-v2.4.0-SELinuxQuery_20261201_065251_anykernel3_f3a228c4.zip",
-    "sha256": "478e08c5ef6e98d240c9bf0fc53b6d716149ad48f32b08af36676c828e9c5cf9",
-    "device_tested": false,
-    "completed_at": "2026-12-01T06:52:55.311890+00:00"
+  "previous_boot_failure": {
+    "date": "2026-12-01",
+    "symptom": "Stuck at Redmi logo after flashing upstream-r1",
+    "recovery": "User restored previous kernel and booted successfully",
+    "diagnosis": "Pending previous-boot logs and source comparison"
   },
-  "package_verification": {
-    "name": "APTKernel_lmi_latest-upstream_CIP137_FinaSU-v1.8.1_SUSFS-v2.4.0_upstream-r1_AnyKernel3.zip",
-    "sha256": "478e08c5ef6e98d240c9bf0fc53b6d716149ad48f32b08af36676c828e9c5cf9",
-    "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r1",
-    "payload": {
-      "Image": {
-        "size": 47323152,
-        "sha256": "161378cf79cc90f512bc1d86dfb05d0701829eb72f24bfff14133843a134d7b5"
-      },
-      "dtb": {
-        "size": 1632967,
-        "sha256": "7e8e44743e4b4e7bc3c91e80fb784a378a7821186430a87a41ad6d3cb5c376d5"
-      },
-      "dtbo.img": {
-        "size": 489893,
-        "sha256": "93a8bd88d513ef141e04ad4d40520e5c3ebecf0c5ea0169795ab312bae1b34ed"
-      }
-    },
-    "build_run": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46593333178",
-    "configuration_symbols_zip_twrp_check": "passed",
-    "device_tested": false,
-    "boot_status": "failed_reported"
-  }
+  "dtc": {
+    "version": "1.7.0",
+    "tested_source": "2052a7ff8d7acdf5c4a59e3137a845bfaf73f1a9",
+    "tree": "e53ea354234870216d8872e97ef1a9d17e2eccfe",
+    "dtbo_sha256": "40215118dd8a39ee6f279fb1771e3713711379f60ab03bd7ae2234ba0df294a3"
+  },
+  "candidate_changes": [
+    "Restore tested DTC 1.7 overlay generation",
+    "Guard actual DTB and DTBO payloads in CI",
+    "Reserve and register lmi ramoops memory from the boot command line"
+  ]
 }
