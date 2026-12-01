@@ -108,11 +108,11 @@ if [ "$ENABLE_FINASU" -eq 1 ]; then
     : "${FINASU_COMMIT:?Missing FinaSU release commit}"
     : "${FINASU_CERT_SIZE:?Missing FinaSU manager certificate size}"
     : "${FINASU_CERT_SHA256:?Missing FinaSU manager certificate digest}"
-    CIP_RELEASE=cip137
-    if ! grep -qx -- "-${CIP_RELEASE}" localversion-cip; then
-        grep -qx -- '-cip136' localversion-cip
+    if grep -qx -- '-cip136' localversion-cip; then
         git apply "$KERNEL_DIR/scripts/lmi-rom401-cip137.patch"
     fi
+    CIP_RELEASE=$(sed -n 's/^-\(cip[0-9][0-9]*\)$/\1/p' localversion-cip)
+    [[ "$CIP_RELEASE" =~ ^cip[0-9]+$ ]] && [ "${CIP_RELEASE#cip}" -ge 137 ]
     grep -qx -- "-${CIP_RELEASE}" localversion-cip
     FINASU_BUILD_REVISION=rom401-r2
     # Retain the actual CIP level; record stable-tracking provenance in the source pins.

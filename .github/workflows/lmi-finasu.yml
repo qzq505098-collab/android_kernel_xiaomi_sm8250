@@ -1,34 +1,65 @@
-name: Build ROM401 lmi FinaSU SUSFS CIP137
+name: Sync upstream and build lmi FinaSU
 
 on:
+  schedule:
+    - cron: '17 */6 * * *'
   workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Compile even when upstream versions are unchanged
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: lmi-rom401-cip137-release
+  group: lmi-upstream-rom401
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build ROM401 lmi HyperOS CIP137
+  check:
+    name: Check kernel and FinaSU upstream
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    env:
-      FINASU_TAG: v1.8.1
-      FINASU_COMMIT: 652b7bc0849deb2ac49d84a208823cae72f338d3
-      FINASU_CERT_SIZE: '0x02cc'
-      FINASU_CERT_SHA256: 2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.inputs.outputs.build }}
+      heartbeat: ${{ steps.inputs.outputs.heartbeat }}
+      plan: ${{ steps.inputs.outputs.plan }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          sparse-checkout: |
+            .github
+            scripts
+            arch/arm64/configs
+      - name: Test update detection, conflict handling and source handoff
+        run: python3 scripts/ci/test_upstream.py
+      - name: Resolve stable inputs and compare the successful checkpoint
+        id: inputs
+        env:
+          AUTOMATION_TOKEN: ${{ github.token }}
+          REBUILD: ${{ inputs.rebuild }}
+        run: python3 scripts/ci/upstream.py discover
 
+  build:
+    name: Build and verify lmi HyperOS
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      BUILD_PLAN: ${{ needs.check.outputs.plan }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare candidate source and verify release assets
+        run: python3 scripts/ci/upstream.py prepare
       - name: Install kernel build dependencies
         timeout-minutes: 10
         run: |
-          nproc
           sudo sed -i \
             -e 's|mirror+file:/etc/apt/apt-mirrors.txt|https://azure.archive.ubuntu.com/ubuntu|g' \
             -e 's|mirror+file:/etc/apt/apt-security-mirrors.txt|https://azure.archive.ubuntu.com/ubuntu|g' \
@@ -39,45 +70,29 @@ jobs:
             bison build-essential ccache cpio curl flex gawk gcc-aarch64-linux-gnu \
             gcc-arm-linux-gnueabi gperf libelf-dev libncurses-dev libssl-dev \
             libxml2-utils lz4 lzop python-is-python3 rsync unzip zip zlib1g-dev
-
-      - name: Fetch and verify the pinned toolchain
+      - name: Fetch the pinned compiler
         run: |
-          toolchain="$RUNNER_TEMP/Clang-16.0.6-20260807.tar.gz"
-          curl -fsSL --retry 3 -o "$toolchain" \
-            https://github.com/ZyCromerZ/Clang/releases/download/16.0.6-20260807-release/Clang-16.0.6-20260807.tar.gz
-          echo "c11341a58e15cebc4e25472291791ae6a5dceb3675c9dfde2cb035ad893b6ae0  $toolchain" | sha256sum -c -
+          python3 - <<'PY'
+          import json, os, pathlib, sys
+          sys.path.insert(0, 'scripts/ci')
+          from asset_tools import download
+          download(json.loads(pathlib.Path('.github/lmi-upstream.json').read_text())['toolchain'],
+                   pathlib.Path(os.environ['RUNNER_TEMP']) / 'clang.tar.gz')
+          PY
           mkdir -p "$HOME/zyc-clang"
-          tar -xzf "$toolchain" -C "$HOME/zyc-clang"
-
-      - name: Fetch and verify the lmi MIUI template
-        run: |
-          template="$RUNNER_TEMP/lmi-miui-template.zip"
-          curl -fsSL --retry 3 -o "$template" \
-            https://github.com/AstideLabs/android_kernel_xiaomi_sm8250/releases/download/v20260821-a8adb967/APTKernel_MIUI_lmi_NoKernelSU_20260821_101027_anykernel3_a8adb967.zip
-          echo "c0d4431f658018a97c4d64b93f7f7ca6797cdb516526deb61b4fdb76f204910a  $template" | sha256sum -c -
-          echo "FINASU_ANYKERNEL_ARCHIVE=$template" >> "$GITHUB_ENV"
-
-      - name: Restore kernel compiler cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+          tar -xzf "$RUNNER_TEMP/clang.tar.gz" -C "$HOME/zyc-clang"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/ccache_mikernel
           key: lmi-rom401-clang16-miui-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: lmi-rom401-clang16-miui-
-
-      - name: Compile and verify the lmi HyperOS kernel
+      - name: Compile the candidate and check configuration, symbols and ZIP
         run: |
           ccache --max-size 2G
           bash build_kernel.sh lmi finasu-susfs miui
-          grep -qx '4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-rom401-r2' out_miui/include/config/kernel.release
-          for symbol in kernelsu_init susfs_init susfs_security_context_to_sid susfs_security_compute_av_user ksu_selinux_hide_init ksu_seccomp_allow_driver_install; do
-            grep -Eq " [tT] ${symbol}$" out_miui/System.map
-          done
-          packages=(APTKernel_MIUI_lmi_FinaSU-*-SUSFS-*.zip)
-          test "${#packages[@]}" -eq 1
-          unzip -t "${packages[0]}"
-          sha256sum "${packages[0]}" > "${packages[0]}.sha256"
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+          python3 scripts/ci/upstream.py finalize
+      - name: Upload verified AnyKernel package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: lmi-rom401-finasu-susfs-cip137-miui
           path: |
@@ -85,8 +100,14 @@ jobs:
             APTKernel_MIUI_lmi_FinaSU-*-SUSFS-*.zip.sha256
           compression-level: 0
           if-no-files-found: error
-
-      - name: Save build configuration and linked symbols
+      - name: Upload the successful candidate source
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lmi-successful-source
+          path: ${{ runner.temp }}/lmi-promotion/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Preserve actual build configuration and linked symbols
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -98,10 +119,47 @@ jobs:
             out_miui/include/generated/utsrelease.h
           include-hidden-files: true
           if-no-files-found: warn
-
-      - name: Save kernel compiler cache
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         if: always()
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/ccache_mikernel
           key: lmi-rom401-clang16-miui-${{ github.run_id }}-${{ github.run_attempt }}
+
+  promote:
+    name: Promote only the successful source
+    needs: [check, build]
+    if: needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: lmi-successful-source
+          path: ${{ runner.temp }}/lmi-promotion
+      - name: Advance the same branch without force pushing
+        env:
+          AUTOMATION_TOKEN: ${{ github.token }}
+          PROMOTION_DIR: ${{ runner.temp }}/lmi-promotion
+        run: python3 scripts/ci/upstream.py promote
+
+  heartbeat:
+    name: Monthly activity checkpoint
+    needs: check
+    if: needs.check.outputs.heartbeat == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - env:
+          AUTOMATION_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/upstream.py heartbeat

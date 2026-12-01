@@ -1,3 +1,5 @@
+> 本仓库仅维护实机验证的 lmi HyperOS ROM401 分支。自动同步与编译见 [AUTOMATION.md](AUTOMATION.md)，构建与移植说明见 [ROM401-README.md](ROM401-README.md)。
+
 > 本分支适配 HyperOS OS4.0.1.0：CIP137、FinaSU v1.8.1、SUSFS v2.4.0。源码来源与编译说明见 [ROM401-README.md](ROM401-README.md)。
 
 # ApartTUSITU's Xiaomi SM8250 Kernel  

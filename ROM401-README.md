@@ -84,3 +84,7 @@ SELinux 查询开关切换及具体应用中的隐藏效果尚未验证。
 完整对比记录见 [ROM401-CHANGELOG.md](ROM401-CHANGELOG.md)。
 
 SUSFS 可选的 priority UID filter 保持关闭。SELinux 查询开关的切换及具体应用中的隐藏效果尚未验证。刷写前备份当前 boot / dtbo，管理器使用官方 FinaSU v1.8.1。
+
+## 自动更新
+
+本分支同时作为唯一默认分支。每 6 小时检测上游内核增量及 FinaSU 正式版；完整编译和产物校验成功后，才推进同一分支。运行细节和与 ROM 源码分叉的处理策略见 [AUTOMATION.md](AUTOMATION.md)。

@@ -56,8 +56,8 @@
   "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-rom401-r2",
   "source_binary_match": "Git revision and kernel maintenance suffix matched; a byte-identical rebuild is not claimed.",
   "integration_files": {
-    "build_kernel.sh": "2c2ecad478546495ed23ce724a3ce30b136f06f0baade18ad0c035cc6d7bc433",
-    "scripts/build-kernel.patch": "4d150a3e6d51e82df1ddfa3edd78b70d0309c14958a2c6c3260693ae76fa3a26",
+    "build_kernel.sh": "0d02a0041fec4f540bc296f0ba86e70c3908ad322c15d99226ff81c8ab496927",
+    "scripts/build-kernel.patch": "50009734d8b80fa310b8c45d60549b9d5da7dbf7d5c529304144fc099df516a2",
     "scripts/finasu-4.19-arm64-blocks.patch": "35b539e14876c980034797f0a220c721d5e6ca830a26e673f3f9084ac29e5021",
     "scripts/finasu-4.19-port.patch": "6ee3ba7ac6b521c035e4a06e1ba7320223948e9c7d3d5046202abfed643d99f3",
     "scripts/finasu-4.19-seccomp-field.patch": "afbf68a4687012d9c313e451d53a60b28e94359930c9939ac3a49e9ef4ee0f5a",
