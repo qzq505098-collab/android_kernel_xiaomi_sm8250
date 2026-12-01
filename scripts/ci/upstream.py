@@ -169,7 +169,7 @@ def prepare():
     state["kernel_upstream"]["branch"] = plan["kernel_branch"]
     state["finasu"] = plan["finasu"]
     save(STATE, state)
-    git("add", str(STATE))
+    git("add", "-f", str(STATE))
     if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode:
         git("commit", "-m", "ci: Prepare pinned upstream inputs [skip ci]")
     compiled_source = git("rev-parse", "HEAD").decode().strip()
@@ -221,7 +221,7 @@ def finalize():
         "device_tested": False, "completed_at": datetime.now(timezone.utc).isoformat()}
     state["checked_month"] = datetime.now(timezone.utc).strftime("%Y-%m")
     save(STATE, state)
-    git("add", str(STATE))
+    git("add", "-f", str(STATE))
     git("commit", "-m", "ci: Record successful lmi upstream build [skip ci]")
     artifact = Path(os.environ["RUNNER_TEMP"]) / "lmi-promotion"
     artifact.mkdir()

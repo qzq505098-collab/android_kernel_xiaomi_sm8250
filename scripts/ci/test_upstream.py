@@ -125,9 +125,11 @@ class AutomationTests(unittest.TestCase):
             for name, value in [("user.name", "Fixture"), ("user.email", "fixture@example.invalid"), ("core.autocrlf", "false")]:
                 git_at(candidate, "config", name, value)
             state_file(candidate, old)
+            (candidate / ".gitignore").write_text(".github/\n")
             (candidate / "kernel/test.c").write_text((candidate / "kernel/test.c").read_text().replace("rom=base", "rom=custom"))
             (candidate / "build_kernel.sh").write_text("tested ROM recipe\n")
             git_at(candidate, "add", ".")
+            git_at(candidate, "add", "-f", str(upstream.STATE))
             git_at(candidate, "commit", "-qm", "ROM adaptation")
             base = git_at(candidate, "rev-parse", "HEAD")
             original_git = upstream.git
