@@ -20,7 +20,7 @@ from asset_tools import certificate, download
 STATE = Path(".github/lmi-upstream.json")
 FINASU = "LyraVoid/FinaSU"
 OWNED = [".github", "build_kernel.sh", "README.md", "ROM401-README.md",
-         "ROM401-CHANGELOG.md", "AUTOMATION.md", "rom401-kernel-manifest.json",
+         "ROM401-CHANGELOG.md", "AUTOMATION.md", "rom401-kernel-manifest.json", "latest-upstream-manifest.json",
          "scripts/ci", "scripts/fix-lmi-installer.py", "arch/arm64/configs/lmi_defconfig"]
 
 
@@ -188,7 +188,7 @@ def prepare():
 def finalize():
     plan = plan_from_env()
     release = Path("out_miui/include/config/kernel.release").read_text().strip()
-    expected = f"-APT-lmi-FinaSU-{plan['finasu']['tag']}-SUSFS-v2.4.0-rom401-r2"
+    expected = f"-APT-lmi-FinaSU-{plan['finasu']['tag']}-SUSFS-v2.4.0-upstream-r1"
     if not re.fullmatch(r"4\.19\.\d+-cip\d+" + re.escape(expected), release) or len(release) > 64:
         raise ValueError("Unexpected kernel release: " + release)
     config = Path("out_miui/.config").read_text()

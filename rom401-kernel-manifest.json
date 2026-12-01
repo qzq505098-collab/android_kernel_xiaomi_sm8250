@@ -120,5 +120,6 @@
     },
     "twrp": "3.7.1_12-RedmiK30ProZoomEdition_v9.2_A15",
     "kernel_config_sha256": "3cb5d09751289ae5354c39442dc05cbc565213204218e8d16e38246a7af7b993"
-  }
+  },
+  "historical_record_only": "This describes the old device-tested ROM401 r2 build. The active source provenance is latest-upstream-manifest.json."
 }

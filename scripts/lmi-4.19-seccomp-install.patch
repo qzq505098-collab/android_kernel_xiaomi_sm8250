@@ -1,18 +1,19 @@
 diff --git a/kernel/seccomp.c b/kernel/seccomp.c
+index b56f574e6aa09e7e9b5055f9437aba241694064e..7de9ba0ea3c33eb2153b1b636f58a1c4f4fab2ed 100644
 --- a/kernel/seccomp.c
 +++ b/kernel/seccomp.c
-@@ -27,6 +27,10 @@
- #include <linux/slab.h>
+@@ -28,6 +28,10 @@
  #include <linux/syscalls.h>
  #include <linux/sysctl.h>
-+
+ 
 +#if defined(CONFIG_KSU) && defined(CONFIG_KSU_LEGACY_419)
 +extern bool ksu_seccomp_allow_driver_install(const struct seccomp_data *sd);
 +#endif
- 
++
  /* Not exposed in headers: strictly internal use only. */
  #define SECCOMP_MODE_DEAD	(SECCOMP_MODE_FILTER + 1)
-@@ -800,6 +804,19 @@
+ 
+@@ -800,6 +804,19 @@ int __secure_computing(const struct seccomp_data *sd)
  		__secure_computing_strict(this_syscall);  /* may call do_exit */
  		return 0;
  	case SECCOMP_MODE_FILTER:

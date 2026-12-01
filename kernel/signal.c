@@ -55,14 +55,8 @@
 #include <asm/unistd.h>
 #include <asm/siginfo.h>
 #include <asm/cacheflush.h>
-#ifdef CONFIG_REKERNEL
-#include <uapi/asm/signal.h>
-#include <../drivers/rekernel/rekernel.h>
-#endif /* CONFIG_REKERNEL */
 #include "audit.h"	/* audit_signal_info() */
 
-#undef CREATE_TRACE_POINTS
-#include <trace/hooks/signal.h>
 /*
  * SLAB caches for signal bits.
  */
@@ -1275,12 +1269,7 @@ int do_send_sig_info(int sig, struct siginfo *info, struct task_struct *p,
 {
 	unsigned long flags;
 	int ret = -ESRCH;
-#ifdef CONFIG_REKERNEL
-	if (sig == SIGKILL || sig == SIGTERM || sig == SIGABRT || sig == SIGQUIT)
-		rekernel_report(SIGNAL, sig, task_tgid_nr(current), current, task_tgid_nr(p), p, false, NULL);
-#endif /* CONFIG_REKERNEL */
 
-	trace_android_vh_do_send_sig_info(sig, current, p);
 	if (lock_task_sighand(p, &flags)) {
 		ret = send_signal(sig, info, p, type);
 		unlock_task_sighand(p, &flags);
@@ -1402,7 +1391,7 @@ int group_send_sig_info(int sig, struct siginfo *info, struct task_struct *p,
 	if (!ret && sig) {
 		check_panic_on_foreground_kill(p);
 		ret = do_send_sig_info(sig, info, p, type);
-		if (sig == SIGKILL && capable(CAP_KILL)) {
+		if (capable(CAP_KILL) && sig == SIGKILL) {
 			if (!strcmp(current->comm, ULMK_MAGIC))
 				add_to_oom_reaper(p);
 			ulmk_update_last_kill();
@@ -2558,7 +2547,7 @@ relock:
 		 */
 		if (unlikely(cgroup_task_frozen(current))) {
 			spin_unlock_irq(&sighand->siglock);
-			cgroup_leave_frozen(true);
+			cgroup_leave_frozen(false);
 			goto relock;
 		}
 

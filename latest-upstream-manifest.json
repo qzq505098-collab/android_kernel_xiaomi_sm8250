@@ -1,0 +1,27 @@
+{
+  "source_base": "cc6eef7535ac7d0ffeeb1f6927d7d11bfde3cedc",
+  "source_branch": "AstideLabs/android_kernel_xiaomi_sm8250:android17-aptusitu",
+  "previous_tested_source": "2052a7ff8d7acdf5c4a59e3137a845bfaf73f1a9",
+  "port_common_ancestor": "a28b116d7545dd4d5c4b52becfcb803bb135c243",
+  "cip_tag": "v4.19.325-cip137",
+  "cip_commit": "1bb512106982a56a0eb71afb604bb3afa03d1d46",
+  "cip_ancestry_verified": true,
+  "cip_latest_checked": "2026-12-01",
+  "cip_source": "https://www.kernel.org/pub/linux/kernel/projects/cip/4.19/",
+  "finasu_tag": "v1.8.1",
+  "finasu_commit": "652b7bc0849deb2ac49d84a208823cae72f338d3",
+  "susfs": "v2.4.0",
+  "kernel_suffix": "upstream-r1",
+  "validation": {
+    "full_build": "pending",
+    "device_tested": false
+  },
+  "integration_files": {
+    "build_kernel.sh": "402565bb0356184984d24824ed11b2d04e3f15e6dd59ed42c09b1c3128f45179",
+    "scripts/fix-lmi-installer.py": "eb42c25cb475857eac6870eccf5e62ec8ca1d1cab0a553e8650a49b64c97968f",
+    "scripts/lmi-4.19-kernel-apis.patch": "1b3aa7c088c04052c31d7719e3f01f62d3f0ceed79c27b7e848b33de3de9b4c1",
+    "scripts/lmi-4.19-susfs-kernel.patch": "56667ad21e392dccb05ecc0ccfe374bac5ed39d7e57589ffb488fdaa0d489ba8",
+    "scripts/lmi-4.19-selinux-query.patch": "712612081725560360c8e889d1add89c0effaeb860c8910be6ced58c59b12ec7",
+    "scripts/lmi-4.19-seccomp-install.patch": "d4878000e818971bfad5ca4d77e0ef16d8f2f99e99bb882108b2f26d995502cf"
+  }
+}

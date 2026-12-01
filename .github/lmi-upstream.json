@@ -5,8 +5,8 @@
     "branch": "android17-aptusitu",
     "checkpoint": "cc6eef7535ac7d0ffeeb1f6927d7d11bfde3cedc",
     "initial_monitoring_checkpoint": "cc6eef7535ac7d0ffeeb1f6927d7d11bfde3cedc",
-    "rom_source_base": "c17f7e0747570187382643c8506c283cc2776245",
-    "sync_policy": "three-way port of changes AFTER the initial monitoring checkpoint onto the tested ROM source; not a replacement by the incompatible upstream tree"
+    "sync_policy": "Latest upstream is an ancestor of this source. Port subsequent changes with three-way integration and promote only after a successful build.",
+    "source_base": "cc6eef7535ac7d0ffeeb1f6927d7d11bfde3cedc"
   },
   "finasu": {
     "apk": {
@@ -25,14 +25,5 @@
     "sha256": "c11341a58e15cebc4e25472291791ae6a5dceb3675c9dfde2cb035ad893b6ae0"
   },
   "checked_month": "2026-12",
-  "last_success": {
-    "fingerprint": "7cd7ee0f082e8a4dfb7a4233238d3af85275b3fe89edd8ac865d78f74d7ca6d9",
-    "compiled_source": "c1b551b297b6211ed7acd3880d2c26c5515424fe",
-    "run_url": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46572437462",
-    "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-rom401-r2",
-    "package": "APTKernel_MIUI_lmi_FinaSU-v1.8.1-SUSFS-v2.4.0-SELinuxQuery_20261201_040324_anykernel3_c1b551b2.zip",
-    "sha256": "15be401658592760ed88ee80c6abd4ecca6546ec38fa3f72078738e75b2d7a57",
-    "device_tested": false,
-    "completed_at": "2026-12-01T04:03:28.775079+00:00"
-  }
+  "last_success": {}
 }

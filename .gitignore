@@ -135,5 +135,7 @@ all.config
 # fetched Android config fragments
 kernel/configs/android-*.cfg
 
-out_miui/
-out_aosp/
+#
+#Ignoring Android.bp link file
+#
+Android.bp
