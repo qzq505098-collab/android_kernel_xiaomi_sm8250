@@ -1,5 +1,7 @@
 # 最新上游 lmi 移植更新记录
 
+当前可用版本为 `upstream-r2`，已完成完整 ZIP 刷入、分区回读、开机和驱动识别验证。下面 upstream-r1 的编译结果仅作历史记录。
+
 - 实际基线更新至 AstideLabs `cc6eef7535ac7d0ffeeb1f6927d7d11bfde3cedc`，保留上游全部历史；以非强制合并提交继续原维护分支。
 - 上游已包含官方 CIP137 / st21；不重复覆盖维护补丁。
 - 三方移植 lmi 设备树和厂商驱动、相机包选择与 HyperOS 接口；保留最新通用内核、压缩和其他未涉及子系统实现。
@@ -12,9 +14,11 @@
 - 补齐 Binder 延后关闭文件引用的辅助 API、HyperOS 内存回收与信号钩子、设备树构建和 DTBO 打包工具。
 - 接回小米显示通知、亮度/PCC 与 sysfs 控制、低功耗屏蔽和触摸 boost 的实际实现，保留上游 DRM 日志及 CPU boost 主流程。
 
-## upstream-r2 诊断候选
+## upstream-r2 启动兼容修复
 
 - upstream-r1 收到停在 Redmi 标志的实机反馈，用户已恢复原厂内核。
 - 将设备树编译器从上游 DTC 1.4.6 恢复到原成功版 DTC 1.7.0，并校验 DTB/DTBO 与实测基准一致。
 - 接回 lmi `ramoops_memreserve` 参数和日志平台设备，便于保留早期启动故障日志。
-- 此候选尚未实机验证，不能据编译成功认定停屏已修复。
+- 已通过完整编译、实际设备树校验、TWRP 完整 ZIP 安装、内核/DTB/DTBO 分区回读和 HyperOS 开机；FinaSU 与 SUSFS 驱动识别正常。
+
+- 2026-12-02 再次核对：运行 upstream-r2，系统启动完成，FinaSU 工作中，SUSFS v2.4.0 Built-In，SELinux Enforcing。原可用 Release 保留。

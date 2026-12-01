@@ -13,9 +13,20 @@
   "susfs": "v2.4.0",
   "kernel_suffix": "upstream-r2",
   "validation": {
-    "full_build": "pending",
-    "device_tested": false,
-    "device_boot": "pending"
+    "full_build": "passed",
+    "configuration_and_symbols": "passed",
+    "package_integrity": "passed",
+    "tested_DTC_1_7_device_tree_payload": "passed",
+    "TWRP_full_zip_install": "passed",
+    "kernel_dtb_dtbo_partition_readback": "passed",
+    "original_ramdisk_contents_preserved": true,
+    "device_tested": true,
+    "device_boot": "passed",
+    "FinaSU_manager_driver": "working / Built-In",
+    "SUSFS_provider": "v2.4.0 Built-In",
+    "SELinux": "Enforcing",
+    "adb_su_shell": "not tested; unavailable to ordinary shell",
+    "SELinux_query_toggle_and_app_hiding": "not retested"
   },
   "integration_files": {
     "build_kernel.sh": "5ab63b29c054eee4dab6fd99ecb391f2d14aac1bac0c6d4b31f0e852c071f9ea",
@@ -42,5 +53,71 @@
     "Restore tested DTC 1.7 overlay generation",
     "Guard actual DTB and DTBO payloads in CI",
     "Reserve and register lmi ramoops memory from the boot command line"
-  ]
+  ],
+  "device_validation": {
+    "model": "Redmi K30 Pro Zoom Edition",
+    "rom": "OS4.0.1.0.XJKCNXM",
+    "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r2",
+    "boot_completed": true,
+    "FinaSU_home": "working / Built-In / v1.8.1 (33241-6)",
+    "SUSFS": "v2.4.0 Built-In",
+    "SELinux": "Enforcing",
+    "adb_su_shell": "not verified; su executable unavailable to ordinary shell",
+    "checked_at": "2026-12-01T16:07:16.971011+00:00"
+  },
+  "build_provenance": {
+    "fingerprint": "be67da75fd2c508d237d26d6bb443b08253206921556e88b760532cd621d4dd9",
+    "compiled_source": "b0567adfb8728f109e566f6836ddb974baa679c2",
+    "run_url": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46667173251",
+    "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r2",
+    "package": "APTKernel_MIUI_lmi_FinaSU-v1.8.1-SUSFS-v2.4.0-SELinuxQuery_20261201_144140_anykernel3_b0567adf.zip",
+    "sha256": "47635586c50d7bc80853267b428c5eb3d78e19fa092e270a00d2a19dc126ded8",
+    "device_tested": true,
+    "completed_at": "2026-12-01T14:41:44.265178+00:00",
+    "device_validation": {
+      "model": "Redmi K30 Pro Zoom Edition",
+      "rom": "OS4.0.1.0.XJKCNXM",
+      "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r2",
+      "boot_completed": true,
+      "FinaSU_home": "working / Built-In / v1.8.1 (33241-6)",
+      "SUSFS": "v2.4.0 Built-In",
+      "SELinux": "Enforcing",
+      "adb_su_shell": "not verified; su executable unavailable to ordinary shell",
+      "checked_at": "2026-12-01T16:07:16.971011+00:00"
+    },
+    "documentation_only_followup": true,
+    "device_validation_source": "b0567adfb8728f109e566f6836ddb974baa679c2"
+  },
+  "package_verification": {
+    "run_id": 46667173251,
+    "package": "APTKernel_lmi_CIP137_FinaSU-v1.8.1_SUSFS-v2.4.0_upstream-r2_AnyKernel3.zip",
+    "sha256": "47635586c50d7bc80853267b428c5eb3d78e19fa092e270a00d2a19dc126ded8",
+    "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r2",
+    "payload": {
+      "Image": {
+        "size": 47323152,
+        "sha256": "534209dd65d88307f6305e357b4b56a64595775aa6895debd9630c110e03ca95"
+      },
+      "dtb": {
+        "size": 1632967,
+        "sha256": "7e8e44743e4b4e7bc3c91e80fb784a378a7821186430a87a41ad6d3cb5c376d5"
+      },
+      "dtbo.img": {
+        "size": 474528,
+        "sha256": "40215118dd8a39ee6f279fb1771e3713711379f60ab03bd7ae2234ba0df294a3"
+      }
+    },
+    "dtb_dtbo_match_tested_payload": true,
+    "TWRP_static_checks": "passed",
+    "configuration_and_symbols": "passed",
+    "device_tested": true,
+    "device_boot": "passed"
+  },
+  "boot_failure_analysis": {
+    "r1_with_original_working_dtb_and_dtbo": "temporary fastboot boot passed; manager working",
+    "r1_bundled_overlay": "generated with DTC 1.4.6; 271 fragments and 145 local target references",
+    "tested_and_fixed_overlay": "DTC 1.7.0; 126 fragments; exact tested DTBO SHA256 restored",
+    "r2_full_AnyKernel_install": "booted successfully; partition payloads verified",
+    "ramoops_support": "restored lmi command-line memory reservation and logging platform device"
+  }
 }
