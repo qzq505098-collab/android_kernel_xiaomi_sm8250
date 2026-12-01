@@ -20,7 +20,14 @@
     "FinaSU_SUSFS_SELinux_seccomp_symbols": "passed",
     "TWRP_installer_static_checks": "passed",
     "Xiaomi_display_brightness_PCC_notifier_idle_touch_symbols": "passed",
-    "device_tested": false
+    "device_tested": false,
+    "device_boot": "failed_reported",
+    "boot_failure_report": {
+      "date": "2026-12-01",
+      "symptom": "Stuck at Redmi logo after flashing upstream-r1",
+      "recovery": "User restored previous kernel and booted successfully",
+      "diagnosis": "Pending previous-boot logs and source comparison"
+    }
   },
   "integration_files": {
     "build_kernel.sh": "402565bb0356184984d24824ed11b2d04e3f15e6dd59ed42c09b1c3128f45179",
@@ -60,6 +67,7 @@
     },
     "build_run": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46593333178",
     "configuration_symbols_zip_twrp_check": "passed",
-    "device_tested": false
+    "device_tested": false,
+    "boot_status": "failed_reported"
   }
 }
