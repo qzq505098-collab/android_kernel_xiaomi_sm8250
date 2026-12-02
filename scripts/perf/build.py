@@ -30,6 +30,12 @@ def save(name, data):
 def prepare():
     OUT.mkdir(exist_ok=False)
     subprocess.run(['git', 'merge-base', '--is-ancestor', PINS['baseline'], 'HEAD'], check=True)
+    assert (ROOT / '.github/lmi-upstream.json').read_bytes() == git(
+        'show', PINS['baseline'] + ':.github/lmi-upstream.json'), 'r3 dependency pins changed'
+    allowed = {*PINS['kernel_paths'], 'build_kernel.sh', 'PERFORMANCE-PLAN.md',
+               'PERFORMANCE-RESULTS.md', '.github/workflows/lmi-perf.yml'}
+    for path in git('diff', '--name-only', PINS['baseline'], 'HEAD').decode().splitlines():
+        assert path in allowed or path.startswith('scripts/perf/'), 'Unreviewed source change: ' + path
     variant = os.environ.get('PERF_VARIANT', 'combined')
     selected = PINS['variants'][variant]
     # Reset only the three explicitly reviewed experiment files, then select
@@ -57,9 +63,14 @@ def prepare():
     with open(os.environ['GITHUB_ENV'], 'a') as file:
         for key, value in env.items():
             file.write(f'{key}={value}\n')
-    (OUT / 'prepared-source.patch').write_bytes(git('diff', '--binary', PINS['baseline'], '--',
-                                                 *PINS['kernel_paths'], 'build_kernel.sh'))
-    save('inputs.json', {'baseline': PINS['baseline'], 'source_commit': git('rev-parse', 'HEAD').decode().strip(),
+    patch = git('diff', '--binary', PINS['baseline'], '--', *PINS['kernel_paths'], 'build_kernel.sh')
+    (OUT / 'prepared-source.patch').write_bytes(patch)
+    sources = {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+               for path in [*PINS['kernel_paths'], 'build_kernel.sh']}
+    save('inputs.json', {'baseline': PINS['baseline'],
+                         'build_recipe_commit': git('rev-parse', 'HEAD').decode().strip(),
+                         'prepared_source_sha256': sources,
+                         'prepared_patch_sha256': hashlib.sha256(patch).hexdigest(),
                          'variant': variant, 'changes': {key: PINS['commits'][key] for key in selected},
                          'runtime_label': env['FINASU_BUILD_REVISION'], 'dependencies': STATE,
                          'device_tested': False, 'performance_benefit_verified': False})
@@ -77,6 +88,9 @@ def config_values(text):
 
 def verify():
     receipt = json.loads((OUT / 'inputs.json').read_text())
+    for path, digest in receipt['prepared_source_sha256'].items():
+        assert hashlib.sha256((ROOT / path).read_bytes()).hexdigest() == digest, path
+    assert hashlib.sha256((OUT / 'prepared-source.patch').read_bytes()).hexdigest() == receipt['prepared_patch_sha256']
     output = ROOT / 'out_miui'
     release = (output / 'include/config/kernel.release').read_text().strip()
     expected = '4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-' + receipt['runtime_label']
