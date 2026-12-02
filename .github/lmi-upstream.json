@@ -26,26 +26,13 @@
   },
   "checked_month": "2026-12",
   "last_success": {
-    "fingerprint": "09db58218ee91bcbe10d3b93db57bd9cd1199d0e55bced1d7cac753b2a4a9abe",
-    "compiled_source": "b0567adfb8728f109e566f6836ddb974baa679c2",
-    "run_url": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46667173251",
-    "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r2",
-    "package": "APTKernel_MIUI_lmi_FinaSU-v1.8.1-SUSFS-v2.4.0-SELinuxQuery_20261201_144140_anykernel3_b0567adf.zip",
-    "sha256": "47635586c50d7bc80853267b428c5eb3d78e19fa092e270a00d2a19dc126ded8",
-    "device_tested": true,
-    "completed_at": "2026-12-01T14:41:44.265178+00:00",
-    "device_validation": {
-      "model": "Redmi K30 Pro Zoom Edition",
-      "rom": "OS4.0.1.0.XJKCNXM",
-      "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r2",
-      "boot_completed": true,
-      "FinaSU_home": "working / Built-In / v1.8.1 (33241-6)",
-      "SUSFS": "v2.4.0 Built-In",
-      "SELinux": "Enforcing",
-      "adb_su_shell": "not verified; su executable unavailable to ordinary shell",
-      "checked_at": "2026-12-01T16:07:16.971011+00:00"
-    },
-    "documentation_only_followup": true,
-    "device_validation_source": "b0567adfb8728f109e566f6836ddb974baa679c2"
+    "fingerprint": "2a0289f6fac4e373437d1f67057f8b265dde98c27cb4dec684146150fceb48a5",
+    "compiled_source": "04afcf2a86a680f058720287339f305a32108d6a",
+    "run_url": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46830766435",
+    "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r3",
+    "package": "APTKernel_MIUI_lmi_FinaSU-v1.8.1-SUSFS-v2.4.0-SELinuxQuery_20261202_072100_anykernel3_04afcf2a.zip",
+    "sha256": "ef82196782d9dd6d7201ee445d3030c02202ab1ee10aaaf58822d7c54d1e2b21",
+    "device_tested": false,
+    "completed_at": "2026-12-02T07:21:07.123455+00:00"
   }
 }
