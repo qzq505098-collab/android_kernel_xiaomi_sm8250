@@ -114,7 +114,11 @@ if [ "$ENABLE_FINASU" -eq 1 ]; then
     CIP_RELEASE=$(sed -n 's/^-\(cip[0-9][0-9]*\)$/\1/p' localversion-cip)
     [[ "$CIP_RELEASE" =~ ^cip[0-9]+$ ]] && [ "${CIP_RELEASE#cip}" -ge 137 ]
     grep -qx -- "-${CIP_RELEASE}" localversion-cip
-    FINASU_BUILD_REVISION=upstream-r3
+    FINASU_BUILD_REVISION="${FINASU_BUILD_REVISION:-upstream-r3}"
+    if ! [[ "$FINASU_BUILD_REVISION" =~ ^(upstream-r3|perf-[a-z0-9]{1,8})$ ]]; then
+        echo "[!] Invalid FinaSU build revision" >&2
+        exit 1
+    fi
     # Retain the actual CIP level; record stable-tracking provenance in the source pins.
     # Keep the runtime release name specific to this lmi integration.
     for version_file in localversion-st; do

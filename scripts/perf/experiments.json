@@ -1,0 +1,45 @@
+{
+  "baseline": "d148c171f8a55ea25eda21daaf18c06b937691c4",
+  "r3_config_sha256": "5dd11acccd4b3ac7f9a91dc0487796e43f6a70c24813b7d7c702bd53a770d8f9",
+  "r3_compiled_source": "04afcf2a86a680f058720287339f305a32108d6a",
+  "commits": {
+    "cpu": "96e07a650b261ad6a459da9d0ea0b48174a45d79",
+    "touch": "7673719dadba666f7e6eb1e398ffa0ea6a39d062",
+    "gpu": "99a02bc4c947e86dd1087c61be7f5659411b95ce",
+    "memory": "5e1cc5a95be2bb2e8a17b2f3509ed45bf433fefa"
+  },
+  "kernel_paths": [
+    "drivers/cpufreq/cpu-boost.c",
+    "drivers/gpu/msm/kgsl_pwrscale.c",
+    "drivers/block/zram/zram_drv.c"
+  ],
+  "variants": {
+    "combined": [
+      "cpu",
+      "touch",
+      "gpu",
+      "memory"
+    ],
+    "r3": [],
+    "cpu": [
+      "cpu"
+    ],
+    "touch": [
+      "touch"
+    ],
+    "gpu": [
+      "gpu"
+    ],
+    "memory": [
+      "memory"
+    ]
+  },
+  "labels": {
+    "combined": "perf-p1",
+    "r3": "perf-r3",
+    "cpu": "perf-cpu",
+    "touch": "perf-touch",
+    "gpu": "perf-gpu",
+    "memory": "perf-mem"
+  }
+}

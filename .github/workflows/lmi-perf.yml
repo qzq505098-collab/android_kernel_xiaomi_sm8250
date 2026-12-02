@@ -3,14 +3,39 @@ on:
   push:
     branches: ['perf/r3-lab']
   workflow_dispatch:
+    inputs:
+      target:
+        description: Experimental build target
+        type: choice
+        default: checks
+        options: [checks, tools, kernel]
+      variant:
+        description: Independent source changes to compile
+        type: choice
+        default: combined
+        options: [combined, r3, cpu, touch, gpu, memory]
 permissions:
   contents: read
 concurrency:
-  group: lmi-r3-performance
+  group: lmi-r3-performance-${{ inputs.target || 'push' }}
   cancel-in-progress: false
 jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/perf
+            drivers/cpufreq
+            drivers/block/zram
+            drivers/gpu/msm
+      - name: Exercise policy coverage, concurrent touch, GPU windows and zram data
+        run: python3 scripts/perf/test_kernel_paths.py -v
   tools:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[perf-tools]')
+    if: (github.event_name == 'workflow_dispatch' && inputs.target == 'tools') || contains(github.event.head_commit.message, '[perf-tools]')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -38,3 +63,62 @@ jobs:
           path: perf-tools/
           retention-days: 30
           if-no-files-found: error
+  kernel:
+    needs: checks
+    if: (github.event_name == 'workflow_dispatch' && inputs.target == 'kernel') || contains(github.event.head_commit.message, '[perf-kernel]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      PERF_VARIANT: ${{ inputs.variant || 'combined' }}
+      KBUILD_BUILD_USER: lmi
+      KBUILD_BUILD_HOST: perf-ci
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 32
+      - name: Install the same kernel build dependencies as r3
+        timeout-minutes: 10
+        run: |
+          sudo sed -i \
+            -e 's|mirror+file:/etc/apt/apt-mirrors.txt|https://azure.archive.ubuntu.com/ubuntu|g' \
+            -e 's|mirror+file:/etc/apt/apt-security-mirrors.txt|https://azure.archive.ubuntu.com/ubuntu|g' \
+            /etc/apt/sources.list.d/ubuntu.sources
+          apt_options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          sudo apt-get "${apt_options[@]}" update
+          sudo apt-get "${apt_options[@]}" install -y bc binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi \
+            bison build-essential ccache cpio curl flex gawk gcc-aarch64-linux-gnu \
+            gcc-arm-linux-gnueabi gperf libelf-dev libncurses-dev libssl-dev \
+            libxml2-utils lz4 lzop python-is-python3 rsync unzip zip zlib1g-dev
+      - name: Verify fixed r3 inputs and select independent source patches
+        run: |
+          python3 scripts/perf/build.py prepare
+          mkdir -p "$HOME/zyc-clang"
+          tar -xzf "$RUNNER_TEMP/clang.tar.gz" -C "$HOME/zyc-clang"
+          echo "KBUILD_BUILD_TIMESTAMP=$(git show -s --format=%cD HEAD)" >> "$GITHUB_ENV"
+      - name: Run existing lmi compatibility boundary checks
+        run: python3 scripts/ci/test_lmi_compat.py
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/ccache_mikernel
+          key: lmi-r3-perf-clang16-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            lmi-r3-perf-clang16-
+            lmi-rom401-clang16-miui-
+      - name: Compile and compare configuration, DT payloads, hardware ABI and installer
+        run: |
+          ccache --max-size 2G
+          bash build_kernel.sh lmi finasu-susfs miui
+          python3 scripts/perf/build.py verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: EXPERIMENTAL-lmi-r3-${{ env.PERF_VARIANT }}
+          path: perf-kernel/
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        if: always()
+        with:
+          path: ~/.cache/ccache_mikernel
+          key: lmi-r3-perf-clang16-${{ github.run_id }}-${{ github.run_attempt }}
