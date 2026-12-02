@@ -514,6 +514,25 @@ int drm_version(struct drm_device *dev, void *data,
 	return err;
 }
 
+static bool drm_lmi_control_client(void)
+{
+	static const char * const names[] = {
+		"displayfeature", "DisplayFeature", "disp_pcc", "displayeffect",
+		"factoryreset", "recovery"
+	};
+	unsigned int i;
+
+	if (!IS_ENABLED(CONFIG_MACH_XIAOMI_LMI))
+		return false;
+	if (!uid_eq(current_euid(), GLOBAL_ROOT_UID) &&
+	    __kuid_val(current_euid()) != 1000)
+		return false;
+	for (i = 0; i < ARRAY_SIZE(names); i++)
+		if (!strncmp(current->comm, names[i], strlen(names[i])))
+			return true;
+	return false;
+}
+
 /**
  * drm_ioctl_permit - Check ioctl permissions against caller
  *
@@ -539,7 +558,7 @@ int drm_ioctl_permit(u32 flags, struct drm_file *file_priv)
 
 	/* MASTER is only for master or control clients */
 	if (unlikely((flags & DRM_MASTER) &&
-		     !drm_is_current_master(file_priv)))
+		     !drm_is_current_master(file_priv) && !drm_lmi_control_client()))
 		return -EACCES;
 
 	/* Render clients must be explicitly allowed */

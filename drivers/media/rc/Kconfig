@@ -507,3 +507,11 @@ config IR_ZX
 endif #RC_DEVICES
 
 endif #RC_CORE
+
+config IR_SPI_LMI
+	tristate "Xiaomi lmi Android raw SPI IR transmitter"
+	depends on SPI && MACH_XIAOMI_LMI
+	help
+	  Preserve the stock Android /dev/ir_spi raw waveform ABI for the
+	  lmi device-tree compatible ir-spi. The generic ir-spi-led driver
+	  continues to serve other device trees through rc-core.

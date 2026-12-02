@@ -331,6 +331,10 @@ struct qpnp_flash_led {
 	struct regmap			*regmap;
 	struct flash_node_data		*fnode;
 	struct flash_switch_data	*snode;
+#ifdef CONFIG_MACH_XIAOMI_LMI
+	struct flash_node_data		*lmi_torch[2];
+	struct flash_switch_data	*lmi_switch[2];
+#endif
 	struct power_supply		*bms_psy;
 	struct power_supply		*main_psy;
 	struct power_supply		*usb_psy;
@@ -1917,7 +1921,11 @@ static void qpnp_flash_led_brightness_set(struct led_classdev *led_cdev,
 		led = dev_get_drvdata(&snode->pdev->dev);
 	} else if (!strncmp(led_cdev->name, "led:flash", strlen("led:flash")) ||
 			!strncmp(led_cdev->name, "led:torch",
-						strlen("led:torch"))) {
+						strlen("led:torch"))
+#ifdef CONFIG_MACH_XIAOMI_LMI
+			|| !strcmp(led_cdev->name, "flashlight")
+#endif
+			) {
 		fnode = container_of(led_cdev, struct flash_node_data, cdev);
 		led = dev_get_drvdata(&fnode->pdev->dev);
 	}
@@ -1933,7 +1941,22 @@ static void qpnp_flash_led_brightness_set(struct led_classdev *led_cdev,
 		if (rc < 0)
 			pr_err("Failed to set flash LED switch rc=%d\n", rc);
 	} else if (fnode) {
-		qpnp_flash_led_node_set(fnode, value);
+#ifdef CONFIG_MACH_XIAOMI_LMI
+		if (!strcmp(led_cdev->name, "flashlight")) {
+			if (led->lmi_torch[0] && led->lmi_torch[1] &&
+			    led->lmi_switch[0] && led->lmi_switch[1]) {
+				qpnp_flash_led_node_set(led->lmi_torch[0], value);
+				qpnp_flash_led_node_set(led->lmi_torch[1], value);
+				rc = qpnp_flash_led_switch_set(led->lmi_switch[0], value > 0);
+				if (rc < 0)
+					pr_err_ratelimited("lmi torch 0 switch failed: %d\n", rc);
+				rc = qpnp_flash_led_switch_set(led->lmi_switch[1], value > 0);
+				if (rc < 0)
+					pr_err_ratelimited("lmi torch 1 switch failed: %d\n", rc);
+			}
+		} else
+#endif
+			qpnp_flash_led_node_set(fnode, value);
 	}
 
 	spin_unlock(&led->lock);
@@ -3179,6 +3202,12 @@ static int qpnp_flash_led_probe(struct platform_device *pdev)
 					i, rc);
 				goto error_led_register;
 			}
+#ifdef CONFIG_MACH_XIAOMI_LMI
+			if (!strcmp("led:torch_0", led->fnode[i].cdev.name))
+				led->lmi_torch[0] = &led->fnode[i];
+			else if (!strcmp("led:torch_1", led->fnode[i].cdev.name))
+				led->lmi_torch[1] = &led->fnode[i];
+#endif
 			i++;
 		}
 
@@ -3190,6 +3219,12 @@ static int qpnp_flash_led_probe(struct platform_device *pdev)
 					rc);
 				goto error_switch_register;
 			}
+#ifdef CONFIG_MACH_XIAOMI_LMI
+			if (!strcmp("led:switch_0", led->snode[j].cdev.name))
+				led->lmi_switch[0] = &led->snode[j];
+			else if (!strcmp("led:switch_1", led->snode[j].cdev.name))
+				led->lmi_switch[1] = &led->snode[j];
+#endif
 			j++;
 		}
 	}

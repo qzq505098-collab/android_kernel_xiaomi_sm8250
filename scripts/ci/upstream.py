@@ -17,11 +17,12 @@ from zipfile import ZipFile
 
 from asset_tools import certificate, download
 from lmi_device_tree import verify_lmi_device_trees
+from lmi_compatibility import verify_lmi_compatibility
 
 STATE = Path(".github/lmi-upstream.json")
 FINASU = "LyraVoid/FinaSU"
 OWNED = [".github", "build_kernel.sh", "README.md", "ROM401-README.md",
-         "ROM401-CHANGELOG.md", "AUTOMATION.md", "rom401-kernel-manifest.json", "latest-upstream-manifest.json",
+         "ROM401-CHANGELOG.md", "AUTOMATION.md", "LMI-COMPAT-AUDIT.md", "rom401-kernel-manifest.json", "latest-upstream-manifest.json",
          "scripts/ci", "scripts/dtc", "scripts/fix-lmi-installer.py", "arch/arm64/configs/lmi_defconfig"]
 
 
@@ -219,7 +220,7 @@ def prepare():
 def finalize():
     plan = plan_from_env()
     release = Path("out_miui/include/config/kernel.release").read_text().strip()
-    expected = f"-APT-lmi-FinaSU-{plan['finasu']['tag']}-SUSFS-v2.4.0-upstream-r2"
+    expected = f"-APT-lmi-FinaSU-{plan['finasu']['tag']}-SUSFS-v2.4.0-upstream-r3"
     if not re.fullmatch(r"4\.19\.\d+-cip\d+" + re.escape(expected), release) or len(release) > 64:
         raise ValueError("Unexpected kernel release: " + release)
     config = Path("out_miui/.config").read_text()
@@ -247,6 +248,8 @@ def finalize():
         verify_lmi_device_trees(archive.read("kernels/miui/dtb"), archive.read("kernels/miui/dtbo.img"))
         if archive.testzip() is not None or b"Linux version " + release.encode() not in archive.read("kernels/miui/Image"):
             raise ValueError("ZIP integrity or kernel identity mismatch")
+        hook_sizes = verify_lmi_compatibility(config, symbols, archive.read("kernels/miui/Image"), Path("out_miui/vmlinux"))
+        note("lmi hardware ABI checks passed; performance hook sizes: " + compact(hook_sizes))
         helper = archive.read("tools/getprop.sh")
         installer = archive.read("META-INF/com/google/android/update-binary")
         if b'"$AKHOME/tools/busybox" awk' not in helper or b"\n    mount_apex;\n" in installer:

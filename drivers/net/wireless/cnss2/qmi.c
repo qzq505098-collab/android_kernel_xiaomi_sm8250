@@ -3,9 +3,11 @@
 
 #include <linux/firmware.h>
 #include <linux/module.h>
+#include <soc/qcom/socinfo.h>
 #include <linux/soc/qcom/qmi.h>
 
 #include "bus.h"
+#include "lmi_firmware.h"
 #include "debug.h"
 #include "main.h"
 #include "qmi.h"
@@ -518,6 +520,18 @@ static int cnss_get_bdf_file_name(struct cnss_plat_data *plat_priv,
 
 	switch (bdf_type) {
 	case CNSS_BDF_ELF:
+		if (IS_ENABLED(CONFIG_MACH_XIAOMI_LMI) &&
+		    get_hw_version_platform() == HARDWARE_PLATFORM_LMI &&
+		    plat_priv->board_info.board_id == 0xFF) {
+			u32 country = get_hw_country_version();
+			bool b_bom = get_hw_version_major() == HW_MAJOR_VERSION_B &&
+				get_hw_version_minor() == HW_MINOR_VERSION_B;
+
+			snprintf(filename_tmp, sizeof(filename_tmp), "%s",
+				 cnss_lmi_bdf_name(country == CountryGlobal,
+					country == CountryIndia, b_bom));
+			break;
+		}
 		/* Board ID will be equal or less than 0xFF in GF mask case */
 		if (plat_priv->board_info.board_id == 0xFF) {
 			if (plat_priv->chip_info.chip_id & CHIP_ID_GF_MASK)
@@ -567,7 +581,11 @@ static int cnss_get_bdf_file_name(struct cnss_plat_data *plat_priv,
 		}
 		break;
 	case CNSS_BDF_REGDB:
-		snprintf(filename_tmp, filename_len, REGDB_FILE_NAME);
+		if (IS_ENABLED(CONFIG_MACH_XIAOMI_LMI) &&
+		    get_hw_version_platform() == HARDWARE_PLATFORM_LMI)
+			snprintf(filename_tmp, sizeof(filename_tmp), "%s", CNSS_LMI_REGDB_FILE);
+		else
+			snprintf(filename_tmp, filename_len, REGDB_FILE_NAME);
 		break;
 	case CNSS_BDF_DUMMY:
 		cnss_pr_dbg("CNSS_BDF_DUMMY is set, sending dummy BDF\n");

@@ -21,7 +21,12 @@
 #include <linux/pinctrl/consumer.h>
 
 #define SPI_NUM_CHIPSELECT	(4)
+#ifdef CONFIG_MACH_XIAOMI_LMI
+/* A stock 150 kB IR waveform at 1.92 MHz needs up to 625 ms. */
+#define SPI_XFER_TIMEOUT_MS	(1500)
+#else
 #define SPI_XFER_TIMEOUT_MS	(250)
+#endif
 #define SPI_AUTO_SUSPEND_DELAY	(250)
 /* SPI SE specific registers */
 #define SE_SPI_CPHA		(0x224)

@@ -114,7 +114,7 @@ if [ "$ENABLE_FINASU" -eq 1 ]; then
     CIP_RELEASE=$(sed -n 's/^-\(cip[0-9][0-9]*\)$/\1/p' localversion-cip)
     [[ "$CIP_RELEASE" =~ ^cip[0-9]+$ ]] && [ "${CIP_RELEASE#cip}" -ge 137 ]
     grep -qx -- "-${CIP_RELEASE}" localversion-cip
-    FINASU_BUILD_REVISION=upstream-r2
+    FINASU_BUILD_REVISION=upstream-r3
     # Retain the actual CIP level; record stable-tracking provenance in the source pins.
     # Keep the runtime release name specific to this lmi integration.
     for version_file in localversion-st; do
@@ -324,23 +324,13 @@ build_target() {
         echo "[*] Injecting MIUI specific configurations..."
         scripts/config --file "${OUT_DIR}/.config" \
             --set-str STATIC_USERMODEHELPER_PATH /system/bin/micd \
-            -e PERF_CRITICAL_RT_TASK \
-            -e SF_BINDER \
             -e OVERLAY_FS \
-            -e MIGT \
-            -e MIGT_ENERGY_MODEL \
             -e MIHW \
-            -e PACKAGE_RUNTIME_INFO \
-            -e BINDER_OPT \
-            -e KPERFEVENTS \
-            -e PERF_HUMANTASK \
             -d LTO_CLANG \
             -e LTO_NONE \
             -d SHADOW_CALL_STACK \
-            -e XIAOMI_MIUI \
             -d MI_MEMORY_SYSFS \
             -e TASK_DELAY_ACCT \
-            -e MIUI_ZRAM_MEMORY_TRACKING \
             -e PERF_HELPER \
             -e BOOTUP_RECLAIM \
             -e MI_RECLAIM \

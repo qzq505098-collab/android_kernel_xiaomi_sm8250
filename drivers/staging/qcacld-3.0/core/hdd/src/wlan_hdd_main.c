@@ -11818,6 +11818,20 @@ static void hdd_cfg_params_init(struct hdd_context *hdd_ctx)
 	hdd_init_qmi_stats(config, psoc);
 }
 
+static QDF_STATUS hdd_parse_ini(void)
+{
+	QDF_STATUS status = cfg_parse(WLAN_INI_FILE);
+
+#if defined(MSM_PLATFORM) && defined(CONFIG_MACH_XIAOMI_LMI)
+	if (QDF_IS_STATUS_ERROR(status) &&
+	    strcmp(WLAN_INI_FILE, WLAN_INI_FILE_DEFAULT)) {
+		hdd_info("Primary WLAN config unavailable; trying QCA6390 board config");
+		status = cfg_parse(WLAN_INI_FILE_DEFAULT);
+	}
+#endif
+	return status;
+}
+
 struct hdd_context *hdd_context_create(struct device *dev)
 {
 	QDF_STATUS status;
@@ -11849,7 +11863,7 @@ struct hdd_context *hdd_context_create(struct device *dev)
 		goto err_free_hdd_context;
 	}
 
-	status = cfg_parse(WLAN_INI_FILE);
+	status = hdd_parse_ini();
 	if (QDF_IS_STATUS_ERROR(status)) {
 		hdd_err("Failed to parse cfg %s; status:%d\n",
 			WLAN_INI_FILE, status);

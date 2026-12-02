@@ -125,7 +125,7 @@ module_param_named(print_parsed_dt, print_parsed_dt, bool, 0664);
 static bool sleep_disabled;
 module_param_named(sleep_disabled, sleep_disabled, bool, 0664);
 
-#ifdef CONFIG_XIAOMI_MIUI
+#ifdef CONFIG_MACH_XIAOMI_LMI
 static bool sleep_disabled_dev;
 module_param_named(sleep_disabled_dev, sleep_disabled_dev, bool, 0664);
 #endif
@@ -151,7 +151,7 @@ uint32_t register_system_pm_ops(struct system_pm_ops *pm_ops)
 	return 0;
 }
 
-#ifdef CONFIG_XIAOMI_MIUI
+#ifdef CONFIG_MACH_XIAOMI_LMI
 /**
  * device type for disable lpm
  *   type     event    bitmap
@@ -748,7 +748,7 @@ static int cpu_power_select(struct cpuidle_device *dev,
 	uint32_t min_residency, max_residency;
 	struct power_params *pwr_params;
 
-#ifdef CONFIG_XIAOMI_MIUI
+#ifdef CONFIG_MACH_XIAOMI_LMI
 	if (lpm_disallowed(sleep_us, dev->cpu, cpu) || sleep_disabled_dev)
 #else
 	if (lpm_disallowed(sleep_us, dev->cpu, cpu))
