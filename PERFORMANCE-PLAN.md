@@ -7,7 +7,7 @@ Branch: `perf/r3-lab`. The maintenance branch and stable r3 Release are unchange
 
 Scope: CPU, GPU, memory and touch responsiveness with balanced power behavior.
 Each candidate is a separate commit and can be built independently through
-`lmi-perf.yml` (`target=kernel`, `variant=cpu|touch|gpu|memory|combined|r3`).
+`lmi-perf.yml` (`target=kernel`, `variant=cpu|touch|gpu|memory|combined|r3`; `all` builds the four isolated variants).
 Artifacts are experimental, with explicit `device_tested=false` and
 `performance_benefit_verified=false` until actual measurements establish otherwise.
 
@@ -84,8 +84,19 @@ connect the phone. Device commands, reboots and tests wait for that decision.
   effective config and r3 DT payloads were independently checked locally. The
   config differs from r3 only in `CONFIG_LOCALVERSION` (`perf-p1`). The TWRP
   installer and property helper are byte-identical to the tested r3 package.
-- Separate patch application to r3 was verified for all six workflow variants.
-  Only the combined candidate has a full kernel build at this stage.
+- Separate patch application to r3 was verified for all six source variants.
+  Combined and all four independent candidates have successful full kernel builds.
+  The isolated builds passed in run `46931328958`; downloaded source selections,
+  config deltas, device trees and TWRP installer bytes were verified locally.
+  Each isolated artifact includes a recipe revision, selected commit, exact
+  prepared-source hashes and a patch against r3; its recipe HEAD is not presented
+  as the unmodified kernel tree for a single-change build.
+- Four additional local temporary images retain the saved r3 ramdisk and DTB.
+  Their AOSP v2 image IDs were verified. No device command was used to make them.
+- A local fixed-work regression runner is prepared. Its default plan accesses no
+  device, and three local tests cover the no-device default and restoring display
+  settings after an interrupted workload or a failed setting write. It has not
+  run on the phone and does not replace input-boost/zram/physical-touch tests.
 - Measurement and virtual-input tools built successfully in run `46928301969`.
   The benchmark is byte-identical to the original r3 smoke-test binary. The
   virtual-input tool has not yet been run on the phone.
