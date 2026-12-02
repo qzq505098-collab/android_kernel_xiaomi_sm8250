@@ -26,15 +26,71 @@
   },
   "checked_month": "2026-12",
   "last_success": {
-    "fingerprint": "7341c7a5f86f482a0e6fdf520e9b65159f33d6c55aa588c2e704be82c0aa2a4b",
+    "fingerprint": "ad3d50b34ea38f9deeb452ec22a7402d50d97ce0bcec52f1341729b45ad0c01a",
     "compiled_source": "04afcf2a86a680f058720287339f305a32108d6a",
     "run_url": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46830766435",
     "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r3",
     "package": "APTKernel_MIUI_lmi_FinaSU-v1.8.1-SUSFS-v2.4.0-SELinuxQuery_20261202_072100_anykernel3_04afcf2a.zip",
     "sha256": "ef82196782d9dd6d7201ee445d3030c02202ab1ee10aaaf58822d7c54d1e2b21",
-    "device_tested": false,
+    "device_tested": true,
     "completed_at": "2026-12-02T07:21:07.123455+00:00",
     "documentation_only_followup": true,
-    "validation_source": "04afcf2a86a680f058720287339f305a32108d6a"
+    "validation_source": "04afcf2a86a680f058720287339f305a32108d6a",
+    "device_validation": {
+      "checked_at": "2026-12-02T08:21:15.848214+00:00",
+      "model": "Redmi K30 Pro Zoom Edition",
+      "rom": "OS4.0.1.0.XJKCNXM",
+      "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r3",
+      "compiled_source": "04afcf2a86a680f058720287339f305a32108d6a",
+      "installation": "Full AnyKernel ZIP through TWRP 3.7.1_12; boot/DTB/DTBO readback passed",
+      "original_ramdisk_contents_preserved": true,
+      "boot_completed": true,
+      "observed_uptime_seconds": 1974.82,
+      "WiFi": {
+        "disable_enable": "passed",
+        "scan": "passed",
+        "automatic_reconnect_and_IPv4": "passed",
+        "remained_connected": true
+      },
+      "FinaSU_home": "working / Built-In / v1.8.1 (33241-6)",
+      "Root_shell": "uid=0(root), context=u:r:ksu:s0; tested with temporary Shell permission",
+      "temporary_shell_root_revoked": false,
+      "temporary_shell_root_cleanup": "Awaiting user action in FinaSU; ADB taps did not change the switch",
+      "SUSFS": "v2.4.0 Built-In; hiding settings unchanged",
+      "SELinux": "Enforcing",
+      "infrared": "ir-spi-lmi bound; 4-byte zero-word SPI write passed; actual remote-control use not tested",
+      "flashlight": "System control-center on/off confirmed by user",
+      "AW2015": "Two I2C devices bound (2-0064 and 6-0064)",
+      "WLAN_power_stats": "Firmware-backed peach_v2/power_stats returned counters",
+      "ZRAM_active_compressor": "lz4",
+      "NFC": "Initialized, state=on; card/tag transaction not tested",
+      "Bluetooth": "Adapter ON, crash count 0; pairing/audio transfer not tested",
+      "audio_xlog": "Character device present and audioserver running; playback/recording not tested",
+      "schedutil": {
+        "compiled_defaults_us": [
+          500,
+          20000
+        ],
+        "runtime_after_ROM_init_us": [
+          0,
+          0
+        ],
+        "manual_500_20000_write_readback": "passed on all three policies",
+        "override_source": "/vendor/bin/init.qcom.post_boot.sh, kona branch, lines 5745 onward",
+        "diagnostic_changes": "Original runtime rates restored; temporary kprobes and trace instance removed"
+      },
+      "kernel_health": "No panic/Oops/WLAN firmware-crash patterns in the current boot log",
+      "not_tested": [
+        "Actual infrared remote control",
+        "NFC card/tag transaction",
+        "Bluetooth pairing/audio",
+        "Camera/photo/video",
+        "Audio playback/recording",
+        "Application-specific hiding",
+        "Game FPS",
+        "Long-term battery life"
+      ]
+    },
+    "device_validation_source": "04afcf2a86a680f058720287339f305a32108d6a"
   }
 }

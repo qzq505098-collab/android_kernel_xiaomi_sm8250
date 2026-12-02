@@ -46,3 +46,5 @@ upstream-r3 的完整构建、实际配置/符号、ZIP 与 DTB/DTBO 校验状�
 r2 曾验证 TWRP 安装、开机与 FinaSU/SUSFS 识别，随后收到 Wi-Fi 无法开启的反馈。那些测试不能作为 r3 或全部硬件的实测证据。r3 实机状态单独记录，未测试的项目保持未测试。
 
 SUSFS priority UID filter 保持关闭；未开启隐藏开关。DTC 1.7.0 与实际 DTB/DTBO 黄金值检查继续保留，TWRP 安装器仍绕开不兼容 APEX 挂载。不要把 CI 通过等同于硬件运行验证。
+
+2026-12-02 实机更新：r3 已在本机正式通过 TWRP 安装和分区回读，正常开机，Wi-Fi 开关/扫描/重连、Root 与 FinaSU/SUSFS、手电筒通过。细项与未测范围见 LMI-COMPAT-AUDIT.md。ROM 的 Kona 开机脚本会覆盖 schedutil 默认间隔为 0/0；没有据默认参数宣称 FPS 或续航提升。

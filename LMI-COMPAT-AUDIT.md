@@ -34,8 +34,29 @@
 
 `test_lmi_compat.py` 在 CI 编译并运行实际 C 逻辑：区域/BOM 固件选择、INI 回退成功/失败、NFC 截断/超长、红外长度溢出/对齐、多个低功耗事件的独立撤销与非法事件号、DRM 名称伪装权限边界。编译后的实际配置、链接符号、Image 固件路径、PowerHAL 接口和两个性能函数体均需通过检查，DTB/DTBO 与安装器仍执行既有验证。
 
-当前手机运行用户恢复的原厂内核，Wi-Fi 正常；该结果不能当作 r3 测试。r3 的开机、Wi-Fi 开关/扫描/连接、NFC、红外、手电筒、音频、蓝牙及续航仍需实机验证，实际构建状态以 `latest-upstream-manifest.json` 和 Actions 为准。旧 r2 的启动/FinaSU 证据保留在清晰标注的历史字段中，r2 的 Wi-Fi 故障反馈仍有效。
+审计初期的原厂 Wi-Fi 基线不作为 r3 证据。r3 现已正式刷入并完成下表所列验证；未测试的项目单独标注，实际构建与实机记录以 `latest-upstream-manifest.json` 和 Actions 为准。旧 r2 的启动/FinaSU 证据保留在清晰标注的历史字段中，r2 的 Wi-Fi 故障反馈仍有效。
 
 原厂只读核对：`/dev/ir_spi` 为 system/system 0660、SPI 驱动绑定 ir-spi；`/dev/xlog` 为 system/audio 0666。Airoha 驱动的 bcm4775/gps-ldo 绑定在实际 lmi DTB/DTBO 中不存在；不补入与本机无对应节点的驱动。
 
 构建结果：2026-12-02 [完整 CI](https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46830766435)通过，包括六组实际 C 逻辑测试和编译后检查。`touch_irq_boost` 为 168 字节，`lpm_disable_for_dev` 为 152 字节，均已链接为实际函数。该结果不等同于实机测试。
+
+## r3 正式刷入与实机验证（2026-12-02）
+
+设备：Redmi K30 Pro Zoom Edition / OS4.0.1.0.XJKCNXM。实际编译源码为 `04afcf2a86a680f058720287339f305a32108d6a`，刷入包 SHA256 为 `ef82196782d9dd6d7201ee445d3030c02202ab1ee10aaaf58822d7c54d1e2b21`。
+
+| 项目 | 实测结果 |
+| --- | --- |
+| TWRP 完整 ZIP | 安装成功；回读 boot 中的 Image/DTB 及 dtbo 与 CI 产物一致；原 ramdisk 解压内容不变。 |
+| 开机与内核 | HyperOS 启动完成，确认运行 upstream-r3；当前启动日志没有 panic/Oops/WLAN 固件崩溃匹配。 |
+| Wi-Fi | 关闭、重新开启、扫描、自动重连和 IPv4 获取通过，后续检查保持连接。 |
+| FinaSU / Root / SUSFS | 首页工作中、Built-In；Root 命令返回 UID 0；SUSFS v2.4.0 Built-In，SELinux Enforcing。临时 Shell Root 待用户关闭；ADB 点击没有改变该开关。 |
+| 手电筒 | 用户通过系统控制中心确认可以点亮并关闭。 |
+| 红外 | ir-spi-lmi 已绑定；4 字节全零数据经字符设备写入成功。未验证实际遥控。 |
+| AW2015 | 两颗 I2C 设备已绑定驱动。 |
+| WLAN 功耗统计 | peach_v2/power_stats 实际返回固件睡眠/唤醒计数。 |
+| ZRAM | 实际活动压缩器为 LZ4。 |
+| NFC / 蓝牙 / 音频 | NFC 初始化为 on；蓝牙 ON、崩溃计数 0；audioserver 与 xlog 节点正常。刷卡、配对传输、播放录音未测试。 |
+
+运行时发现 `/vendor/bin/init.qcom.post_boot.sh` 的 Kona 分支会把三个 policy 的 schedutil 间隔设置为 0/0，覆盖内核 500/20000 微秒默认值。临时写入 500/20000 后，三组 policy 均正确回读，短时场景切换后仍保持；测试后已恢复原运行值，并移除临时 kprobe/trace 实例。没有修改 ROM 开机脚本或现有模块配置。
+
+本轮未修改隐藏开关，没有测试具体应用隐藏效果；相机、实际红外遥控、NFC 交易、蓝牙配对/音频、游戏 FPS 和长时间续航仍未验证。初始化与接口读写成功不等于这些项目全部通过。
