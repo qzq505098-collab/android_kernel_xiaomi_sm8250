@@ -78,8 +78,32 @@ connect the phone. Device commands, reboots and tests wait for that decision.
 ## Status
 
 - Four source candidates and their separate commits exist.
-- First candidate host checks passed in Actions run `46927659477`.
-- Full kernel build and artifact verification are in progress in that same run.
+- Candidate host checks, all six existing lmi compatibility tests, and the full
+  kernel build passed in Actions run `46927659477` (compiled source `f37b4f8a`).
+- Downloaded artifact SHA256, every payload checksum, the prepared source patch,
+  effective config and r3 DT payloads were independently checked locally. The
+  config differs from r3 only in `CONFIG_LOCALVERSION` (`perf-p1`). The TWRP
+  installer and property helper are byte-identical to the tested r3 package.
+- Separate patch application to r3 was verified for all six workflow variants.
+  Only the combined candidate has a full kernel build at this stage.
+- Measurement and virtual-input tools built successfully in run `46928301969`.
+  The benchmark is byte-identical to the original r3 smoke-test binary. The
+  virtual-input tool has not yet been run on the phone.
+- A local kernel-only temporary image was assembled from the saved r3 boot,
+  retaining its ramdisk and DTB and verifying the AOSP v2 image ID. Its use must
+  first be preceded by a fresh check of the phone's installed boot/dtbo hashes.
 - No candidate has been booted, flashed or measured on the phone.
 - No measured performance or battery improvement is claimed. Full goal completion
   still requires device comparisons and regression checks across all four areas.
+
+The earlier saved r3 inventory (`2026-12-02T16:20:05Z`) showed `powersave` on the
+three CPU policies and disabled input boost (0 ms and zero boost frequencies).
+It did not record whether the display was interactive. Sequential min/max reads
+were also inconsistent on the prime policy, so this snapshot does not establish
+the active interactive profile. Refresh state with the display awake before a
+comparison, and capture the policy before and after each workload. If boost is
+disabled in the actual target use case, CPU policy-update timing cannot be
+presented as a daily-use benefit until the relevant path is shown to execute.
+
+See [PERFORMANCE-RESULTS.md](PERFORMANCE-RESULTS.md) for the verified build receipt
+and the device evidence that is still required.
