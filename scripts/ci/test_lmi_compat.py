@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-CC = shutil.which('cc') or shutil.which('gcc')
+CC = shutil.which('clang') or shutil.which('cc') or shutil.which('gcc')
 if os.environ.get('CI') and not CC:
     raise RuntimeError('The compatibility tests require a host C compiler')
 
@@ -41,6 +41,37 @@ class LmiCompatibilityTests(unittest.TestCase):
             if result.returncode:
                 self.fail(result.stderr.decode(errors='replace'))
             subprocess.run([str(executable)], check=True, capture_output=True)
+
+    def test_actual_lpm_events_keep_other_device_votes_and_reject_invalid_ids(self):
+        helper = c_function('drivers/cpuidle/lpm-levels.c', 'void lpm_disable_for_dev(')
+        self.compile_run('''
+#include <assert.h>
+#include <stdbool.h>
+#define EVENT_INPUT 1
+#define EVENT_SUM 2
+#define BIT(value) (1UL << (value))
+#define WRITE_ONCE(var, value) ((var) = (value))
+#define pr_err(...) ((void)0)
+#define spin_lock_irqsave(lock, flags) ((void)(lock), (flags) = 0)
+#define spin_unlock_irqrestore(lock, flags) ((void)(lock), (void)(flags))
+static unsigned long lpm_dev_bitmp;
+static bool sleep_disabled_dev;
+static int lpm_dev_lock;
+''' + helper + '''
+int main(void) {
+    lpm_disable_for_dev(true, 1); assert(sleep_disabled_dev);
+    lpm_disable_for_dev(true, 2); assert(sleep_disabled_dev);
+    lpm_disable_for_dev(false, 1); assert(sleep_disabled_dev);
+    lpm_disable_for_dev(false, 2); assert(!sleep_disabled_dev);
+    lpm_disable_for_dev(true, 1);
+    lpm_disable_for_dev(false, (char)-1);
+    lpm_disable_for_dev(false, 0);
+    lpm_disable_for_dev(false, 3);
+    assert(sleep_disabled_dev);
+    lpm_disable_for_dev(false, 1); assert(!sleep_disabled_dev);
+    return 0;
+}
+''')
 
     def test_actual_ir_lengths_reject_overflow_and_partial_spi_words(self):
         self.compile_run('''

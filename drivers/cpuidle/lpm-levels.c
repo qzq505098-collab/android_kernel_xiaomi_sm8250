@@ -9,6 +9,7 @@
 
 #include <linux/module.h>
 #include <linux/kernel.h>
+#include <linux/spinlock.h>
 #include <linux/init.h>
 #include <linux/slab.h>
 #include <linux/platform_device.h>
@@ -162,24 +163,25 @@ uint32_t register_system_pm_ops(struct system_pm_ops *pm_ops)
 #define EVENT_FCAM  0x2
 #define EVENT_SUM   0x2
 static unsigned long lpm_dev_bitmp;
+static DEFINE_SPINLOCK(lpm_dev_lock);
 
 void lpm_disable_for_dev(bool on, char event_dev)
 {
-	unsigned long mask = BIT_MASK(event_dev);
+	unsigned long mask, flags;
 
-	if (event_dev > EVENT_SUM) {
+	if (event_dev < EVENT_INPUT || event_dev > EVENT_SUM) {
 		pr_err("No support device %d disable lpm\n", event_dev);
 		return;
 	}
 
-	if (on) {
+	mask = BIT(event_dev);
+	spin_lock_irqsave(&lpm_dev_lock, flags);
+	if (on)
 		lpm_dev_bitmp |= mask;
-		sleep_disabled_dev = !!on;
-	} else {
+	else
 		lpm_dev_bitmp &= ~mask;
-		if (lpm_dev_bitmp == 0)
-			sleep_disabled_dev = !!on;
-	}
+	WRITE_ONCE(sleep_disabled_dev, !!lpm_dev_bitmp);
+	spin_unlock_irqrestore(&lpm_dev_lock, flags);
 }
 EXPORT_SYMBOL(lpm_disable_for_dev);
 #else
@@ -749,7 +751,7 @@ static int cpu_power_select(struct cpuidle_device *dev,
 	struct power_params *pwr_params;
 
 #ifdef CONFIG_MACH_XIAOMI_LMI
-	if (lpm_disallowed(sleep_us, dev->cpu, cpu) || sleep_disabled_dev)
+	if (lpm_disallowed(sleep_us, dev->cpu, cpu) || READ_ONCE(sleep_disabled_dev))
 #else
 	if (lpm_disallowed(sleep_us, dev->cpu, cpu))
 #endif

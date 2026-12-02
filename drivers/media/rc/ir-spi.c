@@ -115,6 +115,11 @@ static int ir_spi_probe(struct spi_device *spi)
 	u8 dc;
 	struct ir_spi_data *idata;
 
+	/* SPI name fallback would otherwise claim the Android raw-ABI node. */
+	if (IS_ENABLED(CONFIG_MACH_XIAOMI_LMI) &&
+	    of_device_is_compatible(spi->dev.of_node, "ir-spi"))
+		return -ENODEV;
+
 	idata = devm_kzalloc(&spi->dev, sizeof(*idata), GFP_KERNEL);
 	if (!idata)
 		return -ENOMEM;

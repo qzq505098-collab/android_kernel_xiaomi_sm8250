@@ -9,7 +9,7 @@
 | Wi-Fi | 恢复 J11 中国版/BOM/国际版/印度版 BDF 选择与 `regdb_j11.bin`，文件名缓冲区容纳完整名称；补齐 QCA6390 INI 失败回退，避免重复芯片目录。lmi 恢复 20 秒 QMI 等待、设备树自恢复选项和 PCIe 快速恢复 L1 保护。其余上游 CNSS 修复保留。 |
 | PowerHAL | 恢复 `peach_v2/power_stats` 的真实 WLAN 功耗数据接口及对应 WLAN_POWER_DEBUG。 |
 | LED | 实际 lmi 设备树包含 AW2015，补回 Kconfig/Makefile/驱动；恢复 `flashlight` 双路手电筒别名，使用设备内指针替代旧全局指针。 |
-| 红外 | 实际设备树是 `ir-spi`，通用 `ir-spi-led` 不匹配。新增 lmi 专用 `/dev/ir_spi` 原始波形接口，保留 Android HAL 的长度 ioctl；限制为 150000 字节及 32 位字对齐，正确处理用户拷贝、并发、设备移除和文件引用。通用 rc-core 驱动保留。lmi SPI 等待恢复为 1500 毫秒，覆盖长波形传输。 |
+| 红外 | 实际设备树是 `ir-spi`，通用 `ir-spi-led` 不匹配。新增 lmi 专用 `/dev/ir_spi` 原始波形接口，保留 Android HAL 的长度 ioctl；限制为 150000 字节及 32 位字对齐，正确处理用户拷贝、并发、设备移除和文件引用。通用 rc-core 驱动保留，并排除对 lmi 旧节点的名称回退匹配，防止抢先绑定。lmi SPI 等待恢复为 1500 毫秒，覆盖长波形传输。 |
 | NFC | lmi SN100 恢复整帧复位握手；解析前核对实收长度、声明长度与版本字段边界。其他机型保留新流程。 |
 | 音频 | 恢复原厂存在的 `/dev/xlog` 固定包日志 ABI，修正旧代码用户拷贝错误、环形缓冲区状态、poll 与初始化释放路径。 |
 | 显示 | 恢复 DSI bridge 开关同步；恢复显示服务所需的 DRM master 兼容例外，并限制为 root/system UID。其他 ioctl 权限检查保留。 |
@@ -18,7 +18,7 @@
 
 ## 均衡参数及配置有效性
 
-- `CONFIG_XIAOMI_MIUI` 没有 Kconfig 定义，先前两个接口实际上是空函数。触摸 boost 与设备低功耗屏蔽改用真实 `CONFIG_MACH_XIAOMI_LMI` 条件，编译后检查函数体大于单条返回指令。
+- `CONFIG_XIAOMI_MIUI` 没有 Kconfig 定义，先前两个接口实际上是空函数。触摸 boost 与设备低功耗屏蔽改用真实 `CONFIG_MACH_XIAOMI_LMI` 条件，编译后检查函数体大于单条返回指令。低功耗事件位图增加 IRQ 安全锁及事件号检查，避免触摸与前摄并发更新丢失状态、造成错误休眠屏蔽。
 - schedutil 默认升频间隔 500 微秒、降频间隔 20000 微秒，与当前原厂系统各 CPU policy 的读值相同。继续允许 PowerHAL 写入；保留上游 64 位更新逻辑。
 - 恢复可配置的 ZRAM 默认压缩器，让 lmi 已请求的 LZ4 配置实际生效，保留最新通用引擎、去重、压缩后端及 writeback。
 - 删除构建模板中无对应实现、最终配置未生效的开关，避免将其误报成性能功能。
@@ -32,6 +32,8 @@
 
 ## 验证范围
 
-`test_lmi_compat.py` 在 CI 编译并运行实际 C 逻辑：区域/BOM 固件选择、INI 回退成功/失败、NFC 截断/超长、红外长度溢出/对齐、DRM 名称伪装权限边界。编译后的实际配置、链接符号、Image 固件路径、PowerHAL 接口和两个性能函数体均需通过检查，DTB/DTBO 与安装器仍执行既有验证。
+`test_lmi_compat.py` 在 CI 编译并运行实际 C 逻辑：区域/BOM 固件选择、INI 回退成功/失败、NFC 截断/超长、红外长度溢出/对齐、多个低功耗事件的独立撤销与非法事件号、DRM 名称伪装权限边界。编译后的实际配置、链接符号、Image 固件路径、PowerHAL 接口和两个性能函数体均需通过检查，DTB/DTBO 与安装器仍执行既有验证。
 
 当前手机运行用户恢复的原厂内核，Wi-Fi 正常；该结果不能当作 r3 测试。r3 的开机、Wi-Fi 开关/扫描/连接、NFC、红外、手电筒、音频、蓝牙及续航仍需实机验证，实际构建状态以 `latest-upstream-manifest.json` 和 Actions 为准。旧 r2 的启动/FinaSU 证据保留在清晰标注的历史字段中，r2 的 Wi-Fi 故障反馈仍有效。
+
+原厂只读核对：`/dev/ir_spi` 为 system/system 0660、SPI 驱动绑定 ir-spi；`/dev/xlog` 为 system/audio 0666。Airoha 驱动的 bcm4775/gps-ldo 绑定在实际 lmi DTB/DTBO 中不存在；不补入与本机无对应节点的驱动。

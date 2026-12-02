@@ -11823,8 +11823,9 @@ static QDF_STATUS hdd_parse_ini(void)
 	QDF_STATUS status = cfg_parse(WLAN_INI_FILE);
 
 #if defined(MSM_PLATFORM) && defined(CONFIG_MACH_XIAOMI_LMI)
-	if (QDF_IS_STATUS_ERROR(status) &&
-	    strcmp(WLAN_INI_FILE, WLAN_INI_FILE_DEFAULT)) {
+	if (!strcmp(WLAN_INI_FILE, WLAN_INI_FILE_DEFAULT))
+		return status;
+	if (QDF_IS_STATUS_ERROR(status)) {
 		hdd_info("Primary WLAN config unavailable; trying QCA6390 board config");
 		status = cfg_parse(WLAN_INI_FILE_DEFAULT);
 	}
