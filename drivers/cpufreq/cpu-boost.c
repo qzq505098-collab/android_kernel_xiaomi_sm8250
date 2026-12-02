@@ -14,6 +14,7 @@
 #include <linux/input.h>
 #include <linux/time.h>
 #include <linux/sysfs.h>
+#include <linux/spinlock.h>
 
 #define cpu_boost_attr_rw(_name)		\
 static struct kobj_attribute _name##_attr =	\
@@ -63,6 +64,7 @@ static bool sched_boost_active;
 
 static struct delayed_work input_boost_rem;
 static u64 last_input_time;
+static DEFINE_SPINLOCK(input_boost_lock);
 #define MIN_INPUT_INTERVAL (150 * USEC_PER_MSEC)
 
 static ssize_t store_input_boost_freq(struct kobject *kobj,
@@ -109,7 +111,7 @@ check_enable:
 			break;
 		}
 	}
-	input_boost_enabled = enabled;
+	WRITE_ONCE(input_boost_enabled, enabled);
 
 	return count;
 }
@@ -246,52 +248,38 @@ static void do_input_boost(struct work_struct *work)
 					msecs_to_jiffies(input_boost_ms));
 }
 
-static void cpuboost_input_event(struct input_handle *handle,
-		unsigned int type, unsigned int code, int value)
+static void cpuboost_queue_input_boost(void)
 {
+	unsigned long flags;
 	u64 now;
 
-	if (!input_boost_enabled)
+	if (!READ_ONCE(input_boost_enabled))
 		return;
 
+	/* Input devices and the lmi IRQ hook can run on different CPUs. */
+	spin_lock_irqsave(&input_boost_lock, flags);
 	now = ktime_to_us(ktime_get());
-	if (now - last_input_time < MIN_INPUT_INTERVAL)
-		return;
-
-	if (work_pending(&input_boost_work))
-		return;
-
-	queue_work(cpu_boost_wq, &input_boost_work);
-	last_input_time = ktime_to_us(ktime_get());
+	if (now - last_input_time >= MIN_INPUT_INTERVAL &&
+	    queue_work(cpu_boost_wq, &input_boost_work))
+		last_input_time = now;
+	spin_unlock_irqrestore(&input_boost_lock, flags);
 }
 
+static void cpuboost_input_events(struct input_handle *handle,
+		const struct input_value *vals, unsigned int count)
+{
+	/* The input core has already collected a packet: boost once per batch. */
+	if (count)
+		cpuboost_queue_input_boost();
+}
+
+void touch_irq_boost(void)
+{
 #ifdef CONFIG_MACH_XIAOMI_LMI
-void touch_irq_boost(void)
-{
-	u64 now;
-
-	if (!input_boost_enabled)
-		return;
-
-	now = ktime_to_us(ktime_get());
-	if (now - last_input_time < MIN_INPUT_INTERVAL)
-		return;
-
-	if (work_pending(&input_boost_work))
-		return;
-
-	queue_work(cpu_boost_wq, &input_boost_work);
-
-	last_input_time = ktime_to_us(ktime_get());
-}
-EXPORT_SYMBOL(touch_irq_boost);
-#else
-void touch_irq_boost(void)
-{
-	// Do Nothing
-}
-EXPORT_SYMBOL(touch_irq_boost);
+	cpuboost_queue_input_boost();
 #endif
+}
+EXPORT_SYMBOL(touch_irq_boost);
 
 static int cpuboost_input_connect(struct input_handler *handler,
 		struct input_dev *dev, const struct input_device_id *id)
@@ -357,7 +345,7 @@ static const struct input_device_id cpuboost_ids[] = {
 };
 
 static struct input_handler cpuboost_input_handler = {
-	.event          = cpuboost_input_event,
+	.events         = cpuboost_input_events,
 	.connect        = cpuboost_input_connect,
 	.disconnect     = cpuboost_input_disconnect,
 	.name           = "cpu-boost",
