@@ -1,0 +1,40 @@
+name: lmi r3 performance experiments
+on:
+  push:
+    branches: ['perf/r3-lab']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lmi-r3-performance
+  cancel-in-progress: false
+jobs:
+  tools:
+    if: contains(github.event.head_commit.message, '[perf-tools]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/perf
+      - name: Compile the pinned Android measurement tool
+        run: |
+          ndk="$ANDROID_HOME/ndk/27.3.13750724"
+          if [ ! -d "$ndk" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;27.3.13750724'
+          fi
+          cxx="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang++"
+          mkdir -p perf-tools
+          "$cxx" -O2 -std=c++17 -static-libstdc++ -Wall -Wextra -Werror \
+            scripts/perf/lmi_bench.cpp -lEGL -lGLESv2 -o perf-tools/lmi_bench
+          "$cxx" --version > perf-tools/compiler.txt
+          cp scripts/perf/lmi_bench.cpp perf-tools/
+          sha256sum perf-tools/lmi_bench perf-tools/lmi_bench.cpp > perf-tools/SHA256SUMS
+          echo "$GITHUB_SHA" > perf-tools/source-commit.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lmi-r3-measurement-tools
+          path: perf-tools/
+          retention-days: 30
+          if-no-files-found: error
