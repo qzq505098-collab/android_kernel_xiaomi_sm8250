@@ -53,9 +53,11 @@ jobs:
           mkdir -p perf-tools
           "$cxx" -O2 -std=c++17 -static-libstdc++ -Wall -Wextra -Werror \
             scripts/perf/lmi_bench.cpp -lEGL -lGLESv2 -o perf-tools/lmi_bench
+          "$cxx" -O2 -std=c++17 -static-libstdc++ -Wall -Wextra -Werror \
+            scripts/perf/lmi_touch.cpp -o perf-tools/lmi_touch
           "$cxx" --version > perf-tools/compiler.txt
-          cp scripts/perf/lmi_bench.cpp perf-tools/
-          sha256sum perf-tools/lmi_bench perf-tools/lmi_bench.cpp > perf-tools/SHA256SUMS
+          cp scripts/perf/lmi_bench.cpp scripts/perf/lmi_touch.cpp perf-tools/
+          sha256sum perf-tools/lmi_bench perf-tools/lmi_bench.cpp perf-tools/lmi_touch perf-tools/lmi_touch.cpp > perf-tools/SHA256SUMS
           echo "$GITHUB_SHA" > perf-tools/source-commit.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
