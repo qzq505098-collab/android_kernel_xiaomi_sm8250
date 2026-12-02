@@ -1,6 +1,6 @@
 # lmi：最新 AstideLabs 上游 / CIP137 / FinaSU / SUSFS
 
-此构建基于最新上游 `cc6eef7535ac7d0ffeeb1f6927d7d11bfde3cedc`，lmi 硬件适配来自原 ROM 对应源码 `c17f7e074757` 及此前成功移植。构建名称使用 `upstream-r2`。
+此构建基于最新上游 `cc6eef7535ac7d0ffeeb1f6927d7d11bfde3cedc`，lmi 硬件适配来自原 ROM 对应源码 `c17f7e074757` 及此前成功移植。构建名称使用 `upstream-r3`。
 
 ## 编译
 
@@ -41,10 +41,8 @@ bash build_kernel.sh lmi finasu-susfs miui
 
 ## 验证边界
 
-完整编译和产物校验状态见 Actions 与 `latest-upstream-manifest.json`。upstream-r2 已在 Redmi K30 Pro Zoom Edition / OS4.0.1.0.XJKCNXM 上完整刷入并正常开机；FinaSU 显示工作中、SUSFS Built-In，SELinux 为 Enforcing。普通 ADB Shell 的 su 不可用，因此没有记录 Root Shell 成功；SELinux 查询开关和具体应用隐藏效果未重测。
+upstream-r3 的完整构建、实际配置/符号、ZIP 与 DTB/DTBO 校验状态见 [Actions](https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46830766435) 和 `latest-upstream-manifest.json`。本轮修复和保留的功能差异见 [LMI-COMPAT-AUDIT.md](LMI-COMPAT-AUDIT.md)。
 
-SUSFS priority UID filter 保持关闭；编译使用 Actions 保存的实际 `.config`。
+r2 曾验证 TWRP 安装、开机与 FinaSU/SUSFS 识别，随后收到 Wi-Fi 无法开启的反馈。那些测试不能作为 r3 或全部硬件的实测证据。r3 实机状态单独记录，未测试的项目保持未测试。
 
-本版 [完整编译](https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46667173251)和实际产物核验已通过，详情见 `latest-upstream-manifest.json`。upstream-r2 实机验证状态见下文及来源清单。
-
-upstream-r2 恢复 DTC 1.7.0，并在 CI 中校验实际 DTB/DTBO 与实测基准；相同源码不再允许不兼容 overlay 静默通过。TWRP 安装会重新压缩 ramdisk，已核对解压后的 CPIO 内容完全不变。
+SUSFS priority UID filter 保持关闭；未开启隐藏开关。DTC 1.7.0 与实际 DTB/DTBO 黄金值检查继续保留，TWRP 安装器仍绕开不兼容 APEX 挂载。不要把 CI 通过等同于硬件运行验证。

@@ -26,13 +26,15 @@
   },
   "checked_month": "2026-12",
   "last_success": {
-    "fingerprint": "2a0289f6fac4e373437d1f67057f8b265dde98c27cb4dec684146150fceb48a5",
+    "fingerprint": "7341c7a5f86f482a0e6fdf520e9b65159f33d6c55aa588c2e704be82c0aa2a4b",
     "compiled_source": "04afcf2a86a680f058720287339f305a32108d6a",
     "run_url": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46830766435",
     "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r3",
     "package": "APTKernel_MIUI_lmi_FinaSU-v1.8.1-SUSFS-v2.4.0-SELinuxQuery_20261202_072100_anykernel3_04afcf2a.zip",
     "sha256": "ef82196782d9dd6d7201ee445d3030c02202ab1ee10aaaf58822d7c54d1e2b21",
     "device_tested": false,
-    "completed_at": "2026-12-02T07:21:07.123455+00:00"
+    "completed_at": "2026-12-02T07:21:07.123455+00:00",
+    "documentation_only_followup": true,
+    "validation_source": "04afcf2a86a680f058720287339f305a32108d6a"
   }
 }

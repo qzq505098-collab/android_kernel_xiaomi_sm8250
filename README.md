@@ -8,8 +8,10 @@
 - 集成 FinaSU v1.8.1 / SUSFS v2.4.0、4.19 SELinux 策略查询、ARM64 映射和 seccomp 驱动握手兼容。
 - 保留 AnyKernel 静态属性读取器、lmi/lmipro 白名单与 TWRP APEX 挂载兼容修复。
 
-当前源码修复版为 `upstream-r3`：补齐 lmi 无线固件选择、Android HAL 接口和均衡调度参数。完整编译和实机验证状态见 `latest-upstream-manifest.json`；编译通过不能替代 Wi-Fi、红外、NFC、相机等实机测试。
+当前源码修复版为 `upstream-r3`：补齐 lmi 无线固件选择、Android HAL 接口和均衡调度参数。完整编译、六组 C 逻辑测试和实际配置/符号/Image/DTB/DTBO/ZIP 检查已通过；Wi-Fi、红外、NFC、相机等实机状态见 `latest-upstream-manifest.json`。
 
 `upstream-r2` 虽已验证 TWRP 刷入、开机和 FinaSU/SUSFS 识别，但随后收到 **Wi-Fi 无法开启** 的反馈；不再将它描述为全部硬件可用。旧 Release 保留问题说明。`upstream-r1` 存在 Redmi 标志卡住问题。
 
 编译说明见 [ROM401-README.md](ROM401-README.md)，自动更新见 [AUTOMATION.md](AUTOMATION.md)，本次逐项审计、修复和验证边界见 [LMI-COMPAT-AUDIT.md](LMI-COMPAT-AUDIT.md)。
+
+成功构建：[r3 Actions](https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46830766435)；ZIP SHA256：`ef82196782d9dd6d7201ee445d3030c02202ab1ee10aaaf58822d7c54d1e2b21`。

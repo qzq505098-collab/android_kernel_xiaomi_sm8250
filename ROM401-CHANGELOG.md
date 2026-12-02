@@ -32,3 +32,5 @@
 - schedutil 默认采用当前原厂实测的 500/20000 微秒升降频间隔；允许 PowerHAL 正常写入；启用已有配置请求的 LZ4 ZRAM 默认压缩器。
 - 保留温控、LMH、频率/电压上限、CIP137、DTC 1.7、TWRP APEX 与 FinaSU/SUSFS 安全修复。
 - 新增实际 C 逻辑测试和编译后配置/链接实现检查；验证状态及未启用的旧版 ZRAM 私有扩展见 LMI-COMPAT-AUDIT.md。
+
+- r3 [完整编译及产物检查](https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46830766435)通过，实际编译源码 `04afcf2a86a680f058720287339f305a32108d6a`；六组 C 逻辑测试通过，设备运行项目仍单独记录。

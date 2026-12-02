@@ -37,3 +37,5 @@
 当前手机运行用户恢复的原厂内核，Wi-Fi 正常；该结果不能当作 r3 测试。r3 的开机、Wi-Fi 开关/扫描/连接、NFC、红外、手电筒、音频、蓝牙及续航仍需实机验证，实际构建状态以 `latest-upstream-manifest.json` 和 Actions 为准。旧 r2 的启动/FinaSU 证据保留在清晰标注的历史字段中，r2 的 Wi-Fi 故障反馈仍有效。
 
 原厂只读核对：`/dev/ir_spi` 为 system/system 0660、SPI 驱动绑定 ir-spi；`/dev/xlog` 为 system/audio 0666。Airoha 驱动的 bcm4775/gps-ldo 绑定在实际 lmi DTB/DTBO 中不存在；不补入与本机无对应节点的驱动。
+
+构建结果：2026-12-02 [完整 CI](https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/46830766435)通过，包括六组实际 C 逻辑测试和编译后检查。`touch_irq_boost` 为 168 字节，`lpm_disable_for_dev` 为 152 字节，均已链接为实际函数。该结果不等同于实机测试。
