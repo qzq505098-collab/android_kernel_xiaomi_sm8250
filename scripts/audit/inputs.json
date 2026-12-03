@@ -1,7 +1,7 @@
 {
   "baseline": "d148c171f8a55ea25eda21daaf18c06b937691c4",
   "r3_config_sha256": "5dd11acccd4b3ac7f9a91dc0487796e43f6a70c24813b7d7c702bd53a770d8f9",
-  "runtime_label": "audit-r7",
+  "runtime_label": "audit-r8",
   "source_paths": [
     "drivers/leds/leds-aw2015.c",
     "drivers/media/rc/ir-spi-lmi.c",
@@ -11,7 +11,9 @@
     "drivers/soc/qcom/msm_performance.c",
     "drivers/gpu/msm/kgsl_pwrscale.c",
     "drivers/input/touchscreen/focaltech_touch/focaltech_i2c.c",
-    "drivers/input/touchscreen/focaltech_touch/focaltech_core.c"
+    "drivers/input/touchscreen/focaltech_touch/focaltech_core.c",
+    "drivers/block/zram/zram_drv.c",
+    "drivers/block/zram/zcomp.c"
   ],
   "changes": {
     "aw2015": "ef2e55025f033634f1e9a1de13e4935ad1f02f62",
@@ -24,7 +26,9 @@
     "frequency_parser": "1e47db76c35148f3d8b17e35bf13760eea832715",
     "aw2015_probe": "e85b7dd7df4567b6e2335a39cb2b7657e241b12f",
     "focaltech_i2c": "9495679287daa81abdcffe6fa6e0b7b7fac1a768",
-    "focaltech_irq": "40f9535e3e66afe4fa57d97247d0bee7550befca"
+    "focaltech_irq": "40f9535e3e66afe4fa57d97247d0bee7550befca",
+    "zram_read": "6b1122dee35b5ea2c232418cdb2d79d899472e2b",
+    "zram_length": "ec99a84f1c4024fb15ed462b1e4190652d7b31cd"
   },
   "disabled_config": [
     "IKHEADERS",

@@ -102,7 +102,7 @@ def verify():
                  'susfs_security_compute_av_user', 'ksu_selinux_hide_init',
                  'ksu_seccomp_allow_driver_install', 'mi_reclaim_global', 'reclaim_global',
                  'ramoops_memreserve', 'msm_register_ramoops_device',
-                 'fts_i2c_read', 'fts_i2c_write', 'fts_ts_interrupt'):
+                 'fts_i2c_read', 'fts_i2c_write', 'fts_ts_interrupt', 'zcomp_decompress'):
         assert re.search(r' [tT] ' + name + r'$', symbols, re.M), name
     assert re.search(r' [a-zA-Z] __tracepoint_android_vh_do_send_sig_info$', symbols, re.M)
     packages = list(ROOT.glob('APTKernel_MIUI_lmi_FinaSU-*-SUSFS-*.zip'))

@@ -9,6 +9,7 @@ on:
       - 'drivers/soc/qcom/msm_performance.c'
       - 'drivers/gpu/msm/kgsl_pwrscale.c'
       - 'drivers/input/touchscreen/focaltech_touch/**'
+      - 'drivers/block/zram/**'
       - 'arch/arm64/configs/lmi_defconfig'
       - 'build_kernel.sh'
       - 'scripts/audit/**'
@@ -34,6 +35,8 @@ jobs:
         run: python3 scripts/ci/test_lmi_compat.py -v
       - name: Verify complete touch transfers and IRQ cleanup
         run: python3 scripts/audit/test_lmi_touch.py -v
+      - name: Verify zram read locking, page contents and decompression length
+        run: python3 scripts/audit/test_lmi_zram.py -v
       - name: Compare request handling on the same build host
         run: python3 scripts/audit/benchmark_frequency_parser.py
   kernel:
