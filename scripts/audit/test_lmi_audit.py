@@ -1,0 +1,357 @@
+"""Exercise actual lmi driver functions with host memory/UB sanitizers."""
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(os.environ.get('AUDIT_SOURCE_ROOT', Path(__file__).resolve().parents[2]))
+CC = shutil.which('clang') or shutil.which('gcc')
+if not CC:
+    raise RuntimeError('A host C compiler is required; do not silently skip source checks')
+
+
+def function(path, prefix):
+    source = (ROOT / path).read_text()
+    start = source.index(prefix)
+    brace = source.index('{', start)
+    depth = 0
+    for index in range(brace, len(source)):
+        if source[index] == '{':
+            depth += 1
+        elif source[index] == '}':
+            depth -= 1
+            if not depth:
+                return source[start:index + 1]
+    raise ValueError(prefix)
+
+
+COMMON = r'''
+#define _GNU_SOURCE
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdarg.h>
+#include <string.h>
+#include <limits.h>
+#include <errno.h>
+#include <ctype.h>
+#include <sys/types.h>
+typedef uint8_t u8;
+typedef uint32_t u32;
+#define __user
+#define GFP_KERNEL 0
+#define PAGE_SIZE 4096
+#define U8_MAX UINT8_MAX
+#define BIT(n) (1UL << (n))
+#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
+#define container_of(p, type, member) ((type *)((char *)(p) - offsetof(type, member)))
+#define clamp(x, lo, hi) ((x) < (lo) ? (lo) : (x) > (hi) ? (hi) : (x))
+struct mutex { int locked; };
+static void mutex_init(struct mutex *m) { m->locked = 0; }
+static void mutex_lock(struct mutex *m) { assert(!m->locked); m->locked = 1; }
+static int mutex_lock_interruptible(struct mutex *m) { mutex_lock(m); return 0; }
+static void mutex_unlock(struct mutex *m) { assert(m->locked); m->locked = 0; }
+static int allocation_fail, allocated, released;
+static void *kmalloc(size_t n, int flags) {
+    if (allocation_fail) return NULL;
+    void *p = malloc(n); assert(p); allocated++; return p;
+}
+static void *kzalloc(size_t n, int flags) {
+    void *p = kmalloc(n, flags); if(p) memset(p, 0, n); return p;
+}
+static void kfree(void *p) { if(p) { released++; free(p); } }
+static char *kstrndup(const char *s, size_t n, int flags) {
+    n = strnlen(s, n); char *p = kmalloc(n+1, flags);
+    if(p) { memcpy(p,s,n); p[n]=0; } return p;
+}
+static int kstrtoint(const char *s, unsigned int base, int *v) {
+    char *end; errno = 0; long n = strtol(s, &end, base);
+    if(errno == ERANGE || n < INT_MIN || n > INT_MAX) return -ERANGE;
+    if(s == end || (*end && !(end[0]=='\n' && !end[1]))) return -EINVAL;
+    *v = n; return 0;
+}
+static int scnprintf(char *s, size_t n, const char *fmt, ...) {
+    va_list args; va_start(args,fmt); int result=vsnprintf(s,n,fmt,args); va_end(args);
+    return result < 0 ? result : n == 0 ? 0 : (size_t)result >= n ? (int)n-1 : result;
+}
+'''
+
+AW = 'drivers/leds/leds-aw2015.c'
+IR = 'drivers/media/rc/ir-spi-lmi.c'
+AW_BASE = COMMON + r'''
+struct aw2015_led;
+struct aw2015_platform_data {
+ int imax, currents[4], delay_time_ms, rise_time_ms, hold_time_ms;
+ int fall_time_ms, slot_time_ms, off_time_ms;
+ struct aw2015_led *led;
+ u8 cex, mpulse;
+};
+struct device { void *data; int kobj; };
+struct device_attribute { int unused; };
+struct led_classdev {
+ const char *name; const void *default_trigger;
+ unsigned int max_brightness;
+ void *blink_set, *brightness_set;
+ struct device *dev;
+};
+struct i2c_client { struct device dev; };
+struct work_struct { int unused; };
+struct aw2015_led {
+ struct i2c_client *client; struct led_classdev cdev;
+ struct aw2015_platform_data *pdata; struct work_struct brightness_work;
+ struct mutex lock; int num_leds, id; bool right;
+};
+static void *dev_get_drvdata(struct device *d) { return d->data; }
+#define MAX_DELAY_TIME_MS 15
+#define MAX_RISE_TIME_MS 15
+#define MAX_HOLD_TIME_MS 15
+#define MAX_FALL_TIME_MS 15
+#define MAX_SLOT_TIME_MS 7
+#define MAX_OFF_TIME_MS 15
+'''
+
+
+class DriverTests(unittest.TestCase):
+    def run_c(self, source):
+        with tempfile.TemporaryDirectory(prefix='lmi-audit-') as directory:
+            folder = Path(directory)
+            path = folder / 'test.c'
+            path.write_text(source)
+            binary = folder / 'test'
+            subprocess.run([CC, '-std=gnu11', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
+                            '-Wno-unused-function', '-Wno-unused-parameter',
+                            '-Wno-unused-variable', '-Wno-unused-but-set-variable',
+                            '-Wno-sign-compare', '-fsanitize=address,undefined',
+                            '-fno-omit-frame-pointer', str(path), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True, env={**os.environ,
+                           'ASAN_OPTIONS': 'detect_leaks=1:halt_on_error=1',
+                           'UBSAN_OPTIONS': 'halt_on_error=1'})
+
+    def test_currents_show_handles_legacy_extreme_values(self):
+        self.run_c(AW_BASE + function(AW, 'static ssize_t aw2015_currents_show(') + r'''
+int main(void) {
+ struct aw2015_led led={0}; struct aw2015_platform_data pdata={.led=&led,.cex=15};
+ led.pdata=&pdata; struct device d={.data=&led.cdev}; char out[PAGE_SIZE];
+ for(int i=0;i<4;i++) pdata.currents[i]=INT_MIN;
+ ssize_t n=aw2015_currents_show(&d,NULL,out);
+ assert(n>40 && (size_t)n==strlen(out) && n<PAGE_SIZE && !led.lock.locked);
+ return 0;
+}
+''')
+
+    def test_parser_rejects_overflow_partial_extra_and_bad_tokens(self):
+        self.run_c(COMMON + function(AW, 'static int aw2015_parse_values(') + r'''
+int main(void) {
+ int v[4]; const char *bad[]={"", "1 2 3", "1 2 3 4 5", "1 2 nope 4", "1 2 3 2147483648", "1 2 3 4294967296"};
+ for(size_t i=0;i<ARRAY_SIZE(bad);i++) assert(aw2015_parse_values(bad[i],strlen(bad[i]),v,4,10)<0);
+ const char *s=" \t0 255 +12 34\r\n";
+ assert(!aw2015_parse_values(s,strlen(s),v,4,10));
+ assert(v[0]==0 && v[1]==255 && v[2]==12 && v[3]==34);
+ s="0x10 ff"; assert(!aw2015_parse_values(s,strlen(s),v,2,16) && v[0]==16 && v[1]==255);
+ allocation_fail=1; assert(aw2015_parse_values("1",1,v,1,10)==-ENOMEM);
+ assert(allocated==released); return 0;
+}
+''')
+
+    def test_currents_store_is_atomic_and_byte_bounded(self):
+        self.run_c(AW_BASE + function(AW, 'static int aw2015_parse_values(') +
+                   function(AW, 'static ssize_t aw2015_currents_store(') + r'''
+int main(void) {
+ struct aw2015_led led={0}; struct aw2015_platform_data p={.led=&led,.currents={1,2,3,4}};
+ led.pdata=&p; struct device d={.data=&led.cdev}; int old[4]; memcpy(old,p.currents,sizeof(old));
+ const char *bad[]={"255 128", "1 2 3 -1", "1 2 3 256", "1 2 3 4294967296", "1 2 3 4 5"};
+ for(size_t i=0;i<ARRAY_SIZE(bad);i++) {
+  assert(aw2015_currents_store(&d,NULL,bad[i],strlen(bad[i]))<0);
+  assert(!memcmp(old,p.currents,sizeof(old)) && !led.lock.locked);
+ }
+ const char *s="0 127 128 255\n";
+ assert(aw2015_currents_store(&d,NULL,s,strlen(s))==(ssize_t)strlen(s));
+ assert(p.currents[0]==0 && p.currents[1]==127 && p.currents[2]==128 && p.currents[3]==255);
+ assert(allocated==released); return 0;
+}
+''')
+
+    def test_timing_and_cex_requests_preserve_state_on_error(self):
+        self.run_c(AW_BASE + function(AW, 'static int aw2015_parse_values(') +
+                   function(AW, 'static ssize_t aw2015_led_time_store(') +
+                   function(AW, 'static ssize_t aw2015_cex_store(') + r'''
+int main(void) {
+ struct aw2015_led led={0}; struct aw2015_platform_data p={.led=&led,.cex=15,.rise_time_ms=6};
+ led.pdata=&p; struct device d={.data=&led.cdev};
+ assert(aw2015_led_time_store(&d,NULL,"1 2",3)==-EINVAL && p.rise_time_ms==6);
+ assert(aw2015_led_time_store(&d,NULL,"-1 2 3 4 5 6",12)==-EINVAL && p.rise_time_ms==6);
+ const char *s="20 2 3 4 20 6";
+ assert(aw2015_led_time_store(&d,NULL,s,strlen(s))==(ssize_t)strlen(s));
+ assert(p.delay_time_ms==15 && p.rise_time_ms==2 && p.slot_time_ms==7 && p.off_time_ms==6);
+ assert(aw2015_cex_store(&d,NULL,"0 0",3)==-EINVAL && p.cex==15);
+ assert(aw2015_cex_store(&d,NULL,"0 1 0 1",7)==7 && p.cex==10);
+ assert(!led.lock.locked && allocated==released); return 0;
+}
+''')
+
+    def test_raw_register_validation_and_bus_error_propagation(self):
+        self.run_c(AW_BASE + r'''
+#define AW2015_REG_MAX 0x7f
+#define REG_WR_ACCESS 2
+static const u8 aw2015_reg_access[AW2015_REG_MAX]={[0x10]=REG_WR_ACCESS};
+static int writes, bus_error;
+static int aw2015_write(struct aw2015_led *l,u8 reg,u8 val) {
+ assert(l->pdata->led->lock.locked && reg==0x10 && val==0xff); writes++; return bus_error;
+}
+''' + function(AW, 'static int aw2015_parse_values(') + function(AW, 'static ssize_t aw2015_reg_store(') + r'''
+int main(void) {
+ struct aw2015_led led={0}; struct aw2015_platform_data p={.led=&led};
+ led.pdata=&p; struct device d={.data=&led.cdev};
+ const char *bad[]={"10", "80 ff", "10 100", "-1 ff", "02 ff", "10 ff extra"};
+ for(size_t i=0;i<ARRAY_SIZE(bad);i++) assert(aw2015_reg_store(&d,NULL,bad[i],strlen(bad[i]))<0);
+ assert(!writes); bus_error=-EIO;
+ assert(aw2015_reg_store(&d,NULL,"10 ff",5)==-EIO && writes==1);
+ bus_error=0; assert(aw2015_reg_store(&d,NULL,"10 ff",5)==5 && writes==2);
+ assert(!led.lock.locked && allocated==released); return 0;
+}
+''')
+
+    def test_single_values_keep_legacy_clamping_but_reject_bad_input(self):
+        self.run_c(AW_BASE + function(AW, 'static ssize_t aw2015_imax_store(') +
+                   function(AW, 'static ssize_t aw2015_mpulse_store(') + r'''
+int main(void) {
+ struct aw2015_led led={0}; struct aw2015_platform_data p={.led=&led,.imax=2,.mpulse=2};
+ led.pdata=&p; struct device d={.data=&led.cdev};
+ assert(aw2015_imax_store(&d,NULL,"bad",3)==-EINVAL && p.imax==2);
+ assert(aw2015_mpulse_store(&d,NULL,"bad",3)==-EINVAL && p.mpulse==2);
+ assert(aw2015_imax_store(&d,NULL,"100\n",4)==4 && p.imax==3);
+ assert(aw2015_imax_store(&d,NULL,"-1",2)==2 && p.imax==0);
+ assert(aw2015_mpulse_store(&d,NULL,"99",2)==2 && p.mpulse==3);
+ assert(aw2015_mpulse_store(&d,NULL,"0",1)==1 && p.mpulse==0);
+ assert(!led.lock.locked); return 0;
+}
+''')
+
+    def test_allocation_failure_propagates_and_node_reference_released(self):
+        self.run_c(AW_BASE + r'''
+struct device_node { int unused; };
+static int node_puts, cleaned, fail_group, fail_property;
+#define for_each_child_of_node(parent, child) for((child)=(parent); (child); (child)=NULL)
+#define dev_err(...) ((void)0)
+#define INIT_WORK(w, fn) ((void)(w))
+static int aw2015_led_attr_group;
+static void aw2015_brightness_work(void) {}
+static void aw2015_set_brightness(void) {}
+static void aw2015_led_set_blink(void) {}
+static void *devm_kzalloc(struct device *d,size_t n,int f) { return kzalloc(n,f); }
+static void devm_kfree(struct device *d,void *p) { kfree(p); }
+static void of_node_put(struct device_node *n) { assert(n); node_puts++; }
+static int of_property_read_string(struct device_node *n,const char *k,const char **v) { *v="red"; return fail_property ? -EINVAL : 0; }
+static int of_property_read_u32(struct device_node *n,const char *k,void *v) { *(unsigned int *)v=0; return 0; }
+static void *of_get_property(struct device_node *n,const char *k,void *v) { return NULL; }
+static int led_classdev_register(struct device *d,struct led_classdev *c) { c->dev=d; return 0; }
+static void led_classdev_unregister(struct led_classdev *c) {}
+static void cancel_work_sync(struct work_struct *w) {}
+static int sysfs_create_group(int *k,void *g) { return fail_group ? -EIO : 0; }
+static int aw2015_led_err_handle(struct aw2015_led *a,int n) { cleaned+=n; return n; }
+''' + function(AW, 'static int aw2015_led_parse_child_node(') + r'''
+int main(void) {
+ struct i2c_client client={0}; struct aw2015_led led={.client=&client}; struct device_node node={0};
+ allocation_fail=1;
+ assert(aw2015_led_parse_child_node(&led,&node)==-ENOMEM && node_puts==1);
+ allocation_fail=0; fail_property=1;
+ assert(aw2015_led_parse_child_node(&led,&node)==-EINVAL && node_puts==2);
+ fail_property=0; fail_group=1;
+ assert(aw2015_led_parse_child_node(&led,&node)==-EIO && node_puts==3);
+ assert(allocated==released); return 0;
+}
+''')
+
+    def test_blink_serializes_register_updates_and_preserves_other_channels(self):
+        definitions = '\n'.join(line for line in (ROOT / AW).read_text().splitlines()
+                                 if line.startswith('#define AW2015_'))
+        self.run_c(AW_BASE + definitions + r'''
+static u8 registers[128];
+static u8 aw2015_led_find_closest_time_idx(uint32_t time) { return 0; }
+static int aw2015_read(struct aw2015_led *l,u8 reg,u8 *v) {
+ assert(l->pdata->led->lock.locked); *v=registers[reg]; return 0;
+}
+static int aw2015_write(struct aw2015_led *l,u8 reg,u8 v) {
+ assert(l->pdata->led->lock.locked); registers[reg]=v; return 0;
+}
+''' + function(AW, 'static int aw2015_led_set_blink(') + r'''
+int main(void) {
+ struct aw2015_led led={.id=0}; struct aw2015_platform_data p={.led=&led}; led.pdata=&p;
+ unsigned long on=100,off=100; registers[AW2015_REG_LEDEN]=BIT(2);
+ assert(!aw2015_led_set_blink(&led.cdev,&on,&off));
+ assert(registers[AW2015_REG_LEDEN]==(BIT(2)|BIT(0)) && !led.lock.locked);
+ on=0; assert(!aw2015_led_set_blink(&led.cdev,&on,&off));
+ assert(registers[AW2015_REG_LEDEN]==BIT(2) && !led.lock.locked); return 0;
+}
+''')
+
+    def test_ir_storage_lifetime_errors_and_disconnect(self):
+        source = COMMON + r'''
+#define IR_SPI_LMI_MAX_BYTES 150000U
+#define MISC_DYNAMIC_MINOR 255
+#define THIS_MODULE NULL
+struct kref { int count; };
+static void kref_init(struct kref *r) { r->count=1; }
+static void kref_get(struct kref *r) { assert(r->count>0); r->count++; }
+static void kref_put(struct kref *r,void (*destroy)(struct kref *)) { assert(r->count>0); if(!--r->count) destroy(r); }
+struct device { int unused; };
+struct miscdevice { int minor; const char *name; const void *fops; struct device *parent; };
+struct spi_device { struct device dev; void *data; };
+struct spi_transfer { unsigned int speed_hz, bits_per_word, len; const void *tx_buf; };
+struct inode { int unused; };
+struct file { void *private_data; };
+static const int lmi_ir_fops;
+static int misc_error, copy_error, transfer_error, transfers;
+static int misc_register(struct miscdevice *m) { return misc_error; }
+static void misc_deregister(struct miscdevice *m) {}
+static void spi_set_drvdata(struct spi_device *s,void *p) { s->data=p; }
+static void *spi_get_drvdata(struct spi_device *s) { return s->data; }
+static int nonseekable_open(struct inode *n,struct file *f) { return 0; }
+static int ir_spi_lmi_valid_length(size_t n) { return n<=IR_SPI_LMI_MAX_BYTES && !(n%4) ? 0 : -EINVAL; }
+static int copy_from_user(void *to,const void *from,size_t n) { if(copy_error) return 1; memcpy(to,from,n); return 0; }
+static int spi_sync_transfer(struct spi_device *s,struct spi_transfer *t,int n) {
+ assert(t->speed_hz==1920000 && t->bits_per_word==32 && t->len==4); transfers++; return transfer_error;
+}
+'''
+        source += function(IR, 'struct lmi_ir {') + ';\n'
+        for prefix in ('static void lmi_ir_free(', 'static int lmi_ir_open(',
+                       'static int lmi_ir_release(', 'static ssize_t lmi_ir_write(',
+                       'static int lmi_ir_probe(', 'static int lmi_ir_remove('):
+            source += function(IR, prefix) + '\n'
+        source += r'''
+int main(void) {
+ struct spi_device spi={0};
+ allocation_fail=1; assert(lmi_ir_probe(&spi)==-ENOMEM);
+ allocation_fail=0; misc_error=-EIO; assert(lmi_ir_probe(&spi)==-EIO && allocated==released);
+ misc_error=0; assert(!lmi_ir_probe(&spi));
+ struct lmi_ir *ir=spi.data; assert(!ir->buffer && ir->refs.count==1);
+ struct file a={.private_data=&ir->misc}, b={.private_data=&ir->misc};
+ assert(!lmi_ir_open(NULL,&a) && !lmi_ir_open(NULL,&b) && ir->users==2);
+ char data[4]={0}; loff_t off=0;
+ assert(lmi_ir_write(&a,data,0,&off)==0 && !ir->buffer);
+ assert(lmi_ir_write(&a,data,3,&off)==-EINVAL && !ir->buffer);
+ ir->length=8; assert(lmi_ir_write(&a,data,4,&off)==-EINVAL && !ir->buffer); ir->length=0;
+ allocation_fail=1; assert(lmi_ir_write(&a,data,4,&off)==-ENOMEM && !ir->buffer && !ir->lock.locked);
+ allocation_fail=0; copy_error=1;
+ assert(lmi_ir_write(&a,data,4,&off)==-EFAULT && ir->buffer && !transfers);
+ copy_error=0; transfer_error=-EIO; assert(lmi_ir_write(&a,data,4,&off)==-EIO);
+ transfer_error=0; assert(lmi_ir_write(&b,data,4,&off)==4); void *buffer=ir->buffer;
+ assert(!lmi_ir_release(NULL,&a) && ir->buffer==buffer && ir->users==1);
+ assert(!lmi_ir_release(NULL,&b) && !ir->buffer && !ir->users && ir->refs.count==1);
+ struct file c={.private_data=&ir->misc}; assert(!lmi_ir_open(NULL,&c));
+ assert(lmi_ir_write(&c,data,4,&off)==4 && ir->buffer);
+ assert(!lmi_ir_remove(&spi) && !ir->spi && ir->refs.count==1);
+ assert(lmi_ir_write(&c,data,4,&off)==-ENODEV && !ir->lock.locked);
+ assert(!lmi_ir_release(NULL,&c)); assert(allocated==released); return 0;
+}
+'''
+        self.run_c(source)
+
+
+if __name__ == '__main__':
+    unittest.main()

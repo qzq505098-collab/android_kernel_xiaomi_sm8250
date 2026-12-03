@@ -1,0 +1,26 @@
+{
+  "baseline": "d148c171f8a55ea25eda21daaf18c06b937691c4",
+  "r3_config_sha256": "5dd11acccd4b3ac7f9a91dc0487796e43f6a70c24813b7d7c702bd53a770d8f9",
+  "runtime_label": "audit-r1",
+  "source_paths": [
+    "drivers/leds/leds-aw2015.c",
+    "drivers/media/rc/ir-spi-lmi.c",
+    "arch/arm64/configs/lmi_defconfig",
+    "build_kernel.sh"
+  ],
+  "changes": {
+    "aw2015": "ef2e55025f033634f1e9a1de13e4935ad1f02f62",
+    "ir": "d6a858d4a28bb60f79377371d70986917d1dfb0e",
+    "slim": "9495c59995ad4363936e204fb3760a09c131d8fe"
+  },
+  "disabled_config": [
+    "IKHEADERS",
+    "USB_EHSET_TEST_FIXTURE",
+    "USB_LINK_LAYER_TEST"
+  ],
+  "installer_sha256": {
+    "tools/ak3-core.sh": "f7a51cfe2e093016a34a76e16de6c9885c2d1992c3482fcabc668680e1f0f6bb",
+    "tools/getprop.sh": "ceb1e2480f22b3ff538ef856deb7116ced171aa29171b129d1fb12ea73859467",
+    "META-INF/com/google/android/update-binary": "31c997ce410235b7eab43208a916728eabc60b5a2b2127279009e44d646a45ce"
+  }
+}
