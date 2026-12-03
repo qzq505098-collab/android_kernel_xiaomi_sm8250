@@ -256,7 +256,7 @@ static int led_classdev_register(struct device *d,struct led_classdev *c) { c->d
 static void led_classdev_unregister(struct led_classdev *c) {}
 static void cancel_work_sync(struct work_struct *w) {}
 static int sysfs_create_group(int *k,void *g) { return fail_group ? -EIO : 0; }
-static int aw2015_led_err_handle(struct aw2015_led *a,int n) { cleaned+=n; return n; }
+static void aw2015_led_unregister(struct aw2015_led *a,int n) { cleaned+=n; }
 ''' + function(AW, 'static int aw2015_led_parse_child_node(') + r'''
 int main(void) {
  struct i2c_client client={0}; struct aw2015_led led={.client=&client}; struct device_node node={0};
@@ -292,6 +292,56 @@ int main(void) {
  assert(registers[AW2015_REG_LEDEN]==BIT(2) && !led.lock.locked); return 0;
 }
 ''')
+
+    def test_gpio_switch_is_published_only_after_acquisition(self):
+        source = AW_BASE + r'''
+#define EPROBE_DEFER 517
+#define GPIOF_OUT_INIT_LOW 2
+#define WRITE_ONCE(x, value) ((x)=(value))
+#define dev_warn(...) ((void)0)
+struct device_node { int unused; };
+static int right_led_en_gpio=-1;
+static bool right_led_en;
+static struct i2c_client *right_led_gpio_owner;
+static struct mutex right_led_gpio_lock;
+static int property_gpio=125, request_error, requests, frees, writes;
+static int of_get_named_gpio_flags(struct device_node *node,const char *name,int i,void *flags) {
+ assert(node && !strcmp(name,"xiaomi,right-led-en-gpio") && i==0); return property_gpio;
+}
+static bool gpio_is_valid(int gpio) { return gpio>=0; }
+static int gpio_request_one(int gpio,unsigned long flags,const char *name) {
+ assert(right_led_gpio_lock.locked && gpio==125 && flags==GPIOF_OUT_INIT_LOW);
+ requests++; return request_error;
+}
+static void gpio_free(int gpio) { assert(right_led_gpio_lock.locked && gpio==125); frees++; }
+static void gpio_set_value_cansleep(int gpio,int value) {
+ assert(right_led_gpio_lock.locked && gpio==125 && value==1); writes++;
+}
+'''
+        for prefix in ('static int aw2015_request_right_gpio(', 'static void aw2015_release_right_gpio(',
+                       'static ssize_t aw2015_right_led_en_store('):
+            source += function(AW, prefix) + '\n'
+        source += r'''
+int main(void) {
+ struct i2c_client left={0}, other={0}; struct device_node node={0};
+ property_gpio=-EPROBE_DEFER;
+ assert(aw2015_request_right_gpio(&left,&node)==-EPROBE_DEFER && !requests);
+ property_gpio=125; request_error=-EBUSY;
+ assert(!aw2015_request_right_gpio(&left,&node) && requests==1 && right_led_en_gpio==-1);
+ assert(aw2015_right_led_en_store(&left.dev,NULL,"1",1)==1 && !writes);
+ aw2015_release_right_gpio(&left); assert(!frees);
+ request_error=0;
+ assert(!aw2015_request_right_gpio(&left,&node) && requests==2 && right_led_gpio_owner==&left);
+ assert(right_led_en_gpio==125 && !right_led_en);
+ assert(!aw2015_request_right_gpio(&other,&node) && requests==2 && right_led_gpio_owner==&left);
+ aw2015_release_right_gpio(&other); assert(!frees && right_led_en_gpio==125);
+ assert(aw2015_right_led_en_store(&left.dev,NULL,"1",1)==1 && writes==1 && right_led_en);
+ aw2015_release_right_gpio(&left);
+ assert(frees==1 && right_led_en_gpio==-1 && !right_led_gpio_owner && !right_led_gpio_lock.locked);
+ return 0;
+}
+'''
+        self.run_c(source)
 
     def test_ir_storage_lifetime_errors_and_disconnect(self):
         source = COMMON + r'''
@@ -527,10 +577,12 @@ int main(void) {
  }
  assert(!set_cpu_max_freq("\t4:4294967295 5:4294967295 6:4294967295 7:4294967295\n",NULL));
  assert(msm_perf_cpu_stats[4].max==UINT_MAX && msm_perf_cpu_stats[7].max==UINT_MAX);
+ updated=lookups=0;
  assert(!set_cpu_max_freq("0:900\t0: 1000  7:1200 \n",NULL));
  assert(msm_perf_cpu_stats[0].max==1000 && msm_perf_cpu_stats[7].max==1200);
  assert(!allocated);
  nr_cpu_ids=12;
+ updated=lookups=0;
  allocation_fail=1;
  assert(set_cpu_min_freq("11:1200",NULL)==-ENOMEM);
  allocation_fail=0;
