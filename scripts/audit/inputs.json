@@ -39,5 +39,13 @@
     "tools/ak3-core.sh": "f7a51cfe2e093016a34a76e16de6c9885c2d1992c3482fcabc668680e1f0f6bb",
     "tools/getprop.sh": "ceb1e2480f22b3ff538ef856deb7116ced171aa29171b129d1fb12ea73859467",
     "META-INF/com/google/android/update-binary": "31c997ce410235b7eab43208a916728eabc60b5a2b2127279009e44d646a45ce"
+  },
+  "finasu": {
+    "tag": "v1.8.2",
+    "commit": "0383600a527a0b37c07d64de2bc0419172d5b576",
+    "apk": {
+      "url": "https://github.com/LyraVoid/FinaSU/releases/download/v1.8.2/FinaSU_v1.8.2_33244-release.apk",
+      "sha256": "cc3207f4f56f7e69e16a5746bf495180db9ff2864e4f298017d1bc1109437d93"
+    }
   }
 }

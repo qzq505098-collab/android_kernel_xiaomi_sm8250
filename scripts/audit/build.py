@@ -16,6 +16,8 @@ from lmi_device_tree import verify_lmi_device_trees
 
 PINS = json.loads((ROOT / 'scripts/audit/inputs.json').read_text())
 STATE = json.loads((ROOT / '.github/lmi-upstream.json').read_text())
+# The audit branch can update FinaSU independently of the stable sync checkpoint.
+FINASU = PINS.get('finasu', STATE['finasu'])
 OUT = ROOT / 'audit-kernel'
 
 
@@ -41,14 +43,13 @@ def prepare():
     assert hashlib.sha256(baseline.read_bytes()).hexdigest() == PINS['r3_config_sha256']
     temp = Path(os.environ['RUNNER_TEMP'])
     apk, template, compiler = temp / 'finasu.apk', temp / 'lmi-template.zip', temp / 'clang.tar.gz'
-    for asset, destination in ((STATE['finasu']['apk'], apk), (STATE['template'], template),
+    for asset, destination in ((FINASU['apk'], apk), (STATE['template'], template),
                                (STATE['toolchain'], compiler)):
         download(asset, destination)
     signer = certificate(apk.read_bytes())
     assert len(signer) == 0x02cc
     assert hashlib.sha256(signer).hexdigest() == '2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458'
-    assert STATE['finasu']['commit'] == '652b7bc0849deb2ac49d84a208823cae72f338d3'
-    env = {'FINASU_TAG': STATE['finasu']['tag'], 'FINASU_COMMIT': STATE['finasu']['commit'],
+    env = {'FINASU_TAG': FINASU['tag'], 'FINASU_COMMIT': FINASU['commit'],
            'FINASU_CERT_SIZE': '0x02cc', 'FINASU_CERT_SHA256': hashlib.sha256(signer).hexdigest(),
            'FINASU_ANYKERNEL_ARCHIVE': str(template), 'FINASU_BUILD_REVISION': PINS['runtime_label']}
     with open(os.environ['GITHUB_ENV'], 'a') as file:
@@ -63,7 +64,7 @@ def prepare():
                          'prepared_source_sha256': sources,
                          'prepared_patch_sha256': hashlib.sha256(patch).hexdigest(),
                          'variant': 'audit', 'changes': PINS['changes'],
-                         'runtime_label': env['FINASU_BUILD_REVISION'], 'dependencies': STATE,
+                         'runtime_label': env['FINASU_BUILD_REVISION'], 'dependencies': {**STATE, 'finasu': FINASU},
                          'device_tested': False, 'performance_benefit_verified': False})
 
 
@@ -84,7 +85,10 @@ def verify():
     assert hashlib.sha256((OUT / 'prepared-source.patch').read_bytes()).hexdigest() == receipt['prepared_patch_sha256']
     output = ROOT / 'out_miui'
     release = (output / 'include/config/kernel.release').read_text().strip()
-    expected = '4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-' + receipt['runtime_label']
+    finasu = receipt['dependencies']['finasu']
+    assert finasu == FINASU
+    assert subprocess.check_output(['git', '-C', 'FinaSU', 'rev-parse', 'HEAD'], cwd=ROOT).decode().strip() == finasu['commit']
+    expected = f"4.19.325-cip137-APT-lmi-FinaSU-{finasu['tag']}-SUSFS-v2.4.0-{receipt['runtime_label']}"
     assert release == expected and len(release) <= 64, release
     config = (output / '.config').read_text()
     old, new = config_values((ROOT / 'scripts/audit/r3.config').read_text()), config_values(config)
@@ -123,7 +127,7 @@ def verify():
                          (output / 'include/config/kernel.release', 'kernel.release'),
                          (packages[0], 'EXPERIMENTAL-' + receipt['variant'] + '-AnyKernel3.zip')):
         (OUT / name).write_bytes(source.read_bytes())
-    save('verification.json', {'kernel_release': release, 'config_delta': delta, 'lmi_hook_sizes': hooks,
+    save('verification.json', {'kernel_release': release, 'finasu': finasu, 'config_delta': delta, 'lmi_hook_sizes': hooks,
                                'image_bytes': len(image), 'r3_device_tree_and_TWRP_guards': 'passed', 'device_tested': False,
                                'performance_benefit_verified': False})
     checksums = []
