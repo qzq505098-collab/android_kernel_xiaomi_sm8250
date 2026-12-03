@@ -1,7 +1,7 @@
 {
   "baseline": "d148c171f8a55ea25eda21daaf18c06b937691c4",
   "r3_config_sha256": "5dd11acccd4b3ac7f9a91dc0487796e43f6a70c24813b7d7c702bd53a770d8f9",
-  "runtime_label": "audit-r4",
+  "runtime_label": "audit-r5",
   "source_paths": [
     "drivers/leds/leds-aw2015.c",
     "drivers/media/rc/ir-spi-lmi.c",
@@ -18,7 +18,8 @@
     "xlog_memory": "d29d253f4bc7138af51571edf112cc7bacce34a7",
     "ir_memory": "6143d0479aeabaae1d1a8ee425375c6238fa72ae",
     "frequency_limits": "77dae23c27471c000c732dd8fb6a3209e9e5b004",
-    "gpu_sampling": "6f8da89a809a51ac220495070f38a1e2a0e1868c"
+    "gpu_sampling": "6f8da89a809a51ac220495070f38a1e2a0e1868c",
+    "frequency_parser": "1e47db76c35148f3d8b17e35bf13760eea832715"
   },
   "disabled_config": [
     "IKHEADERS",

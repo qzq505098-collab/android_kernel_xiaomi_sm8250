@@ -438,8 +438,9 @@ int main(void) {
 
     def test_frequency_limit_updates_preserve_cluster_selection(self):
         source = COMMON + r'''
-#define NCPU 8
+#define NCPU 16
 #define READ_ONCE(x) (x)
+#define WRITE_ONCE(x, value) ((x)=(value))
 #define per_cpu(array, cpu) ((array)[cpu])
 #define for_each_cpu(cpu, mask) for((cpu)=0;(cpu)<NCPU;(cpu)++) if((mask)->bits & BIT(cpu))
 struct cpumask { unsigned int bits; };
@@ -448,7 +449,7 @@ struct cpufreq_policy { unsigned int min, max; const struct cpumask *related_cpu
 struct cpu_status { unsigned int min, max; };
 struct kernel_param { int unused; };
 static struct cpu_status msm_perf_cpu_stats[NCPU];
-static const unsigned int nr_cpu_ids = NCPU;
+static unsigned int nr_cpu_ids = 8;
 static struct cpumask clusters[]={{0x0f},{0x70},{0x80}};
 static struct cpufreq_policy policies[]={{600,1800,&clusters[0]},
                                          {800,2400,&clusters[1]},
@@ -460,6 +461,12 @@ static bool cpu_possible(unsigned int cpu) { return cpu < NCPU; }
 static bool cpu_online(unsigned int cpu) { return (online & BIT(cpu)) != 0; }
 static void cpumask_clear(struct cpumask *mask) { mask->bits=0; }
 static void cpumask_set_cpu(unsigned int cpu,struct cpumask *mask) { mask->bits|=BIT(cpu); }
+static bool cpumask_empty(const struct cpumask *mask) { return !mask->bits; }
+static bool zalloc_cpumask_var(cpumask_var_t *mask,int flags) { cpumask_clear(*mask); return true; }
+static void free_cpumask_var(cpumask_var_t mask) {}
+static void *kmalloc_array(size_t n,size_t size,int flags) { return kmalloc(n*size,flags); }
+static const char *skip_spaces(const char *s) { while(isspace((unsigned char)*s)) s++; return s; }
+typedef uint64_t u64;
 static void cpumask_andnot(struct cpumask *dest,const struct cpumask *a,const struct cpumask *b) {
  assert(locked && references==1); dest->bits=a->bits & ~b->bits;
 }
@@ -474,14 +481,15 @@ static void cpufreq_update_policy(unsigned int cpu) {
  assert(locked && !references && !(updated & BIT(cpu))); updated|=BIT(cpu);
 }
 '''
-        for prefix in ('static void update_cpu_limits(', 'static int set_cpu_min_freq(',
-                       'static int set_cpu_max_freq('):
+        for prefix in ('static void update_cpu_limits(', 'static int parse_cpu_limit_number(',
+                       'static int parse_cpu_limits(', 'static int set_cpu_freq(',
+                       'static int set_cpu_min_freq(', 'static int set_cpu_max_freq('):
             source += function(MSM_PERF, prefix) + '\n'
         source += r'''
 int main(void) {
  for(unsigned int selector=0;selector<2;selector++) {
   for(online=0;online<=255;online++) for(unsigned int bits=0;bits<=255;bits++) {
-   for(unsigned int cpu=0;cpu<NCPU;cpu++) {
+   for(unsigned int cpu=0;cpu<nr_cpu_ids;cpu++) {
     struct cpufreq_policy *policy=&policies[cpu<4 ? 0 : cpu<7 ? 1 : 2];
     msm_perf_cpu_stats[cpu].min=policy->min+((cpu&1) ? 0 : 300);
     msm_perf_cpu_stats[cpu].max=policy->max-((cpu&1) ? 300 : 0);
@@ -509,6 +517,25 @@ int main(void) {
  updated=lookups=0;
  assert(!set_cpu_min_freq("7:900",NULL) && !updated && lookups==1);
  assert(set_cpu_max_freq("7",NULL)==-EINVAL);
+ struct cpu_status snapshot[NCPU];
+ memcpy(snapshot,msm_perf_cpu_stats,sizeof(snapshot));
+ const char *bad[]={"", "0:850 7:bad", "0:900 8:200", "0:1 7:4294967296", "0:900freq", "0:1 7:"};
+ for(unsigned int i=0;i<ARRAY_SIZE(bad);i++) {
+  updated=lookups=0;
+  assert(set_cpu_max_freq(bad[i],NULL)<0 && !updated && !lookups);
+  assert(!memcmp(snapshot,msm_perf_cpu_stats,sizeof(snapshot)));
+ }
+ assert(!set_cpu_max_freq("\t4:4294967295 5:4294967295 6:4294967295 7:4294967295\n",NULL));
+ assert(msm_perf_cpu_stats[4].max==UINT_MAX && msm_perf_cpu_stats[7].max==UINT_MAX);
+ assert(!set_cpu_max_freq("0:900\t0: 1000  7:1200 \n",NULL));
+ assert(msm_perf_cpu_stats[0].max==1000 && msm_perf_cpu_stats[7].max==1200);
+ assert(!allocated);
+ nr_cpu_ids=12;
+ allocation_fail=1;
+ assert(set_cpu_min_freq("11:1200",NULL)==-ENOMEM);
+ allocation_fail=0;
+ assert(!set_cpu_min_freq("11:1200",NULL) && msm_perf_cpu_stats[11].min==1200);
+ assert(allocated==released && allocated==1);
  return 0;
 }
 '''

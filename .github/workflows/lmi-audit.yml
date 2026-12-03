@@ -31,6 +31,8 @@ jobs:
         run: python3 scripts/audit/test_lmi_audit.py -v
       - name: Existing lmi hardware and ABI boundary checks
         run: python3 scripts/ci/test_lmi_compat.py -v
+      - name: Compare request handling on the same build host
+        run: python3 scripts/audit/benchmark_frequency_parser.py
   kernel:
     needs: checks
     runs-on: ubuntu-24.04
