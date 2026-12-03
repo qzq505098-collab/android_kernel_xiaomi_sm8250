@@ -55,13 +55,45 @@ static unsigned int top_load[CLUSTER_MAX];
 static unsigned int curr_cap[CLUSTER_MAX];
 
 /*******************************sysfs start************************************/
+static void update_cpu_limits(struct cpumask *limit_mask, bool minimum)
+{
+	unsigned int cpu;
+
+	get_online_cpus();
+	for_each_cpu(cpu, limit_mask) {
+		struct cpu_status *stats = &per_cpu(msm_perf_cpu_stats, cpu);
+		struct cpufreq_policy *policy;
+		unsigned int active_limit, requested_limit;
+
+		/*
+		 * The policy reference protects storage. CPU hotplug exclusion
+		 * keeps the related CPU mask stable while we clear its members.
+		 */
+		policy = cpufreq_cpu_get(cpu);
+		if (!policy)
+			continue;
+		if (minimum) {
+			active_limit = READ_ONCE(policy->min);
+			requested_limit = stats->min;
+		} else {
+			active_limit = READ_ONCE(policy->max);
+			requested_limit = stats->max;
+		}
+		cpumask_andnot(limit_mask, limit_mask, policy->related_cpus);
+		cpufreq_cpu_put(policy);
+
+		if (cpu_online(cpu) && active_limit != requested_limit)
+			cpufreq_update_policy(cpu);
+	}
+	put_online_cpus();
+}
+
 static int set_cpu_min_freq(const char *buf, const struct kernel_param *kp)
 {
-	int i, j, ntokens = 0;
+	int i, ntokens = 0;
 	unsigned int val, cpu;
 	const char *cp = buf;
 	struct cpu_status *i_cpu_stats;
-	struct cpufreq_policy policy;
 	cpumask_var_t limit_mask;
 
 	while ((cp = strpbrk(cp + 1, " :")))
@@ -86,32 +118,14 @@ static int set_cpu_min_freq(const char *buf, const struct kernel_param *kp)
 			cpumask_set_cpu(cpu, limit_mask);
 		}
 
-		cp = strnchr(cp, strlen(cp), ' ');
-		cp++;
+		cp = strchr(cp, ' ');
+		if (cp)
+			cp++;
+		else if (i + 2 < ntokens)
+			return -EINVAL;
 	}
 
-	/*
-	 * Since on synchronous systems policy is shared amongst multiple
-	 * CPUs only one CPU needs to be updated for the limit to be
-	 * reflected for the entire cluster. We can avoid updating the policy
-	 * of other CPUs in the cluster once it is done for at least one CPU
-	 * in the cluster
-	 */
-	get_online_cpus();
-	for_each_cpu(i, limit_mask) {
-		i_cpu_stats = &per_cpu(msm_perf_cpu_stats, i);
-
-		if (cpufreq_get_policy(&policy, i))
-			continue;
-
-		if (cpu_online(i) && (policy.min != i_cpu_stats->min))
-			cpufreq_update_policy(i);
-
-		for_each_cpu(j, policy.related_cpus)
-			cpumask_clear_cpu(j, limit_mask);
-	}
-	put_online_cpus();
-
+	update_cpu_limits(limit_mask, true);
 	return 0;
 }
 
@@ -136,11 +150,10 @@ module_param_cb(cpu_min_freq, &param_ops_cpu_min_freq, NULL, 0644);
 
 static int set_cpu_max_freq(const char *buf, const struct kernel_param *kp)
 {
-	int i, j, ntokens = 0;
+	int i, ntokens = 0;
 	unsigned int val, cpu;
 	const char *cp = buf;
 	struct cpu_status *i_cpu_stats;
-	struct cpufreq_policy policy;
 	cpumask_var_t limit_mask;
 
 	while ((cp = strpbrk(cp + 1, " :")))
@@ -164,24 +177,14 @@ static int set_cpu_max_freq(const char *buf, const struct kernel_param *kp)
 			i_cpu_stats->max = val;
 			cpumask_set_cpu(cpu, limit_mask);
 		}
-		cp = strnchr(cp, strlen(cp), ' ');
-		cp++;
+		cp = strchr(cp, ' ');
+		if (cp)
+			cp++;
+		else if (i + 2 < ntokens)
+			return -EINVAL;
 	}
 
-	get_online_cpus();
-	for_each_cpu(i, limit_mask) {
-		i_cpu_stats = &per_cpu(msm_perf_cpu_stats, i);
-		if (cpufreq_get_policy(&policy, i))
-			continue;
-
-		if (cpu_online(i) && (policy.max != i_cpu_stats->max))
-			cpufreq_update_policy(i);
-
-		for_each_cpu(j, policy.related_cpus)
-			cpumask_clear_cpu(j, limit_mask);
-	}
-	put_online_cpus();
-
+	update_cpu_limits(limit_mask, false);
 	return 0;
 }
 
