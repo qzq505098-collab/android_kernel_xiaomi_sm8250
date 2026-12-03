@@ -152,11 +152,12 @@ struct aw2015_led {
 	struct mutex lock;
 	int num_leds;
 	int id;
-	bool right; /* on the right side */
 };
 
 static int right_led_en_gpio = -1; /* for p1 as4 and as5 hardware */
 static bool right_led_en = false;
+static struct i2c_client *right_led_gpio_owner;
+static DEFINE_MUTEX(right_led_gpio_lock);
 
 /* Parse the complete request before changing any shared LED state. */
 static int aw2015_parse_values(const char *buf, size_t len, int *values,
@@ -679,7 +680,7 @@ static ssize_t aw2015_right_led_en_show(struct device *dev,
 					struct device_attribute *attr,
 					char *buf)
 {
-	return snprintf(buf, PAGE_SIZE, "%d\n", right_led_en);
+	return snprintf(buf, PAGE_SIZE, "%d\n", READ_ONCE(right_led_en));
 }
 
 static ssize_t aw2015_right_led_en_store(struct device *dev,
@@ -691,10 +692,12 @@ static ssize_t aw2015_right_led_en_store(struct device *dev,
 	ret = kstrtoint(buf, 10, &enable);
 	if (ret)
 		return ret;
-	right_led_en = !!enable;
+	mutex_lock(&right_led_gpio_lock);
+	WRITE_ONCE(right_led_en, !!enable);
 
 	if (gpio_is_valid(right_led_en_gpio))
-		gpio_set_value(right_led_en_gpio, right_led_en);
+		gpio_set_value_cansleep(right_led_en_gpio, !!enable);
+	mutex_unlock(&right_led_gpio_lock);
 
 	return len;
 }
@@ -728,8 +731,11 @@ static struct attribute_group aw2015_led_attr_group = {
 static int aw2015_check_chipid(struct aw2015_led *led)
 {
 	u8 val = 0;
+	int ret;
 
-	aw2015_read(led, AW2015_REG_RESET, &val);
+	ret = aw2015_read(led, AW2015_REG_RESET, &val);
+	if (ret)
+		return ret;
 	dev_info(&led->client->dev, "AW2015 chip id %0x", val);
 	if (val == AW2015_CHIPID)
 		return 0;
@@ -737,9 +743,9 @@ static int aw2015_check_chipid(struct aw2015_led *led)
 	return -EINVAL;
 }
 
-static int aw2015_led_err_handle(struct aw2015_led *led_array, int parsed_leds)
+static void aw2015_led_unregister(struct aw2015_led *led_array, int parsed_leds)
 {
-	int i = 0;
+	int i;
 	/*
 	 * If probe fails, cannot free resource of all LEDs, only free
 	 * resources of LEDs which have allocated these resource really.
@@ -752,13 +758,6 @@ static int aw2015_led_err_handle(struct aw2015_led *led_array, int parsed_leds)
 		devm_kfree(&led_array->client->dev, led_array[i].pdata);
 		led_array[i].pdata = NULL;
 	}
-
-	if (!led_array->right && gpio_is_valid(right_led_en_gpio)) {
-		gpio_free(right_led_en_gpio);
-		right_led_en_gpio = -1;
-	}
-
-	return i;
 }
 
 /*
@@ -868,7 +867,6 @@ static int aw2015_led_parse_child_node(struct aw2015_led *led_array,
 	for_each_child_of_node (node, temp) {
 		led = &led_array[parsed_leds];
 		led->client = led_array->client;
-		led->right = led_array->right;
 
 		pdata = devm_kzalloc(&led->client->dev,
 				     sizeof(struct aw2015_platform_data),
@@ -988,7 +986,7 @@ static int aw2015_led_parse_child_node(struct aw2015_led *led_array,
 	return 0;
 
 free_class:
-	aw2015_led_err_handle(led_array, parsed_leds);
+	aw2015_led_unregister(led_array, parsed_leds);
 	led_classdev_unregister(&led_array[parsed_leds].cdev);
 	cancel_work_sync(&led_array[parsed_leds].brightness_work);
 	devm_kfree(&led->client->dev, led_array[parsed_leds].pdata);
@@ -997,13 +995,13 @@ free_class:
 	return rc;
 
 free_pdata:
-	aw2015_led_err_handle(led_array, parsed_leds);
+	aw2015_led_unregister(led_array, parsed_leds);
 	devm_kfree(&led->client->dev, led_array[parsed_leds].pdata);
 	of_node_put(temp);
 	return rc;
 
 free_err:
-	aw2015_led_err_handle(led_array, parsed_leds);
+	aw2015_led_unregister(led_array, parsed_leds);
 	of_node_put(temp);
 	return rc;
 }
@@ -1051,6 +1049,45 @@ static bool aw2015_led_is_global(void)
 	return global;
 }
 
+static int aw2015_request_right_gpio(struct i2c_client *client,
+				    struct device_node *node)
+{
+	int gpio, ret;
+
+	gpio = of_get_named_gpio_flags(node, "xiaomi,right-led-en-gpio", 0, NULL);
+	if (gpio == -EPROBE_DEFER)
+		return gpio;
+	if (!gpio_is_valid(gpio))
+		return 0;
+
+	mutex_lock(&right_led_gpio_lock);
+	if (right_led_gpio_owner) {
+		ret = -EBUSY;
+	} else {
+		ret = gpio_request_one(gpio, GPIOF_OUT_INIT_LOW, "right_led_en_gpio");
+		if (!ret) {
+			right_led_en_gpio = gpio;
+			right_led_gpio_owner = client;
+			WRITE_ONCE(right_led_en, false);
+		}
+	}
+	mutex_unlock(&right_led_gpio_lock);
+	if (ret && ret != -EPROBE_DEFER)
+		dev_warn(&client->dev, "Unable to request optional right LED GPIO: %d\n", ret);
+	return ret == -EPROBE_DEFER ? ret : 0;
+}
+
+static void aw2015_release_right_gpio(struct i2c_client *client)
+{
+	mutex_lock(&right_led_gpio_lock);
+	if (right_led_gpio_owner == client) {
+		gpio_free(right_led_en_gpio);
+		right_led_en_gpio = -1;
+		right_led_gpio_owner = NULL;
+	}
+	mutex_unlock(&right_led_gpio_lock);
+}
+
 static int aw2015_led_probe(struct i2c_client *client,
 			    const struct i2c_device_id *id)
 {
@@ -1077,83 +1114,54 @@ static int aw2015_led_probe(struct i2c_client *client,
 	if (!num_leds)
 		return -EINVAL;
 
-	/* China/India P1 AS4 and AS5 use gpio to switch right leds */
-	if (!right && aw2015_led_get_board_version() == 1 &&
-	    !aw2015_led_is_global()) {
-		right_led_en_gpio = of_get_named_gpio_flags(
-			node, "xiaomi,right-led-en-gpio", 0, NULL);
-		if (gpio_is_valid(right_led_en_gpio)) {
-			if (gpio_request(right_led_en_gpio,
-					 "right_led_en_gpio") == 0) {
-				if (gpio_direction_output(right_led_en_gpio,
-							  0)) {
-					pr_err("%s: failed to set gpio%d output low\n",
-					       __func__, right_led_en_gpio);
-					gpio_free(right_led_en_gpio);
-					right_led_en_gpio = -1;
-				}
-			}
-		}
-	}
-
-	led_array = devm_kzalloc(&client->dev,
-				 (sizeof(struct aw2015_led) * num_leds),
+	led_array = devm_kcalloc(&client->dev, num_leds, sizeof(*led_array),
 				 GFP_KERNEL);
 	if (!led_array)
 		return -ENOMEM;
 
-	led_array->right = right;
 	led_array->client = client;
 	led_array->num_leds = num_leds;
 
 	mutex_init(&led_array->lock);
 
-	ret = aw2015_led_parse_child_node(led_array, node);
-	if (ret) {
-		dev_err(&client->dev, "parsed node error\n");
-		goto free_led_arry;
+	/* China/India P1 AS4 and AS5 use GPIO to switch the right LEDs. */
+	if (!right && aw2015_led_get_board_version() == 1 &&
+	    !aw2015_led_is_global()) {
+		ret = aw2015_request_right_gpio(client, node);
+		if (ret)
+			goto fail;
 	}
-
-	i2c_set_clientdata(client, led_array);
 
 	ret = aw2015_check_chipid(led_array);
 	if (ret) {
-		dev_err(&client->dev, "Check chip id error\n");
-		goto fail_parsed_node;
+		dev_err(&client->dev, "Check chip id error: %d\n", ret);
+		goto fail;
 	}
 
+	ret = aw2015_led_parse_child_node(led_array, node);
+	if (ret) {
+		dev_err(&client->dev, "parsed node error: %d\n", ret);
+		goto fail;
+	}
+	i2c_set_clientdata(client, led_array);
 	return 0;
 
-fail_parsed_node:
-	aw2015_led_err_handle(led_array, num_leds);
-free_led_arry:
+fail:
+	aw2015_release_right_gpio(client);
 	mutex_destroy(&led_array->lock);
 	devm_kfree(&client->dev, led_array);
-	led_array = NULL;
 	return ret;
 }
 
 static int aw2015_led_remove(struct i2c_client *client)
 {
 	struct aw2015_led *led_array = i2c_get_clientdata(client);
-	int i = 0, parsed_leds = led_array->num_leds;
 
-	if (!led_array->right && gpio_is_valid(right_led_en_gpio)) {
-		gpio_free(right_led_en_gpio);
-		right_led_en_gpio = -1;
-	}
-
-	for (i = 0; i < parsed_leds; i++) {
-		sysfs_remove_group(&led_array[i].cdev.dev->kobj,
-				   &aw2015_led_attr_group);
-		led_classdev_unregister(&led_array[i].cdev);
-		cancel_work_sync(&led_array[i].brightness_work);
-		devm_kfree(&client->dev, led_array[i].pdata);
-		led_array[i].pdata = NULL;
-	}
+	aw2015_led_unregister(led_array, led_array->num_leds);
+	aw2015_release_right_gpio(client);
+	i2c_set_clientdata(client, NULL);
 	mutex_destroy(&led_array->lock);
 	devm_kfree(&client->dev, led_array);
-	led_array = NULL;
 	return 0;
 }
 
