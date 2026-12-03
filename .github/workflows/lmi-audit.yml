@@ -5,6 +5,7 @@ on:
     paths:
       - 'drivers/leds/leds-aw2015.c'
       - 'drivers/media/rc/ir-spi-lmi.c'
+      - 'drivers/char/xlogchar.c'
       - 'arch/arm64/configs/lmi_defconfig'
       - 'build_kernel.sh'
       - 'scripts/audit/**'

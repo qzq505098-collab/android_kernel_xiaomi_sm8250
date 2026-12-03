@@ -83,6 +83,7 @@ static int scnprintf(char *s, size_t n, const char *fmt, ...) {
 
 AW = 'drivers/leds/leds-aw2015.c'
 IR = 'drivers/media/rc/ir-spi-lmi.c'
+XLOG = 'drivers/char/xlogchar.c'
 AW_BASE = COMMON + r'''
 struct aw2015_led;
 struct aw2015_platform_data {
@@ -315,7 +316,8 @@ static int nonseekable_open(struct inode *n,struct file *f) { return 0; }
 static int ir_spi_lmi_valid_length(size_t n) { return n<=IR_SPI_LMI_MAX_BYTES && !(n%4) ? 0 : -EINVAL; }
 static int copy_from_user(void *to,const void *from,size_t n) { if(copy_error) return 1; memcpy(to,from,n); return 0; }
 static int spi_sync_transfer(struct spi_device *s,struct spi_transfer *t,int n) {
- assert(t->speed_hz==1920000 && t->bits_per_word==32 && t->len==4); transfers++; return transfer_error;
+ assert(t->speed_hz==1920000 && t->bits_per_word==32 && (t->len==4 || t->len==8));
+ transfers++; return transfer_error;
 }
 '''
         source += function(IR, 'struct lmi_ir {') + ';\n'
@@ -332,7 +334,7 @@ int main(void) {
  struct lmi_ir *ir=spi.data; assert(!ir->buffer && ir->refs.count==1);
  struct file a={.private_data=&ir->misc}, b={.private_data=&ir->misc};
  assert(!lmi_ir_open(NULL,&a) && !lmi_ir_open(NULL,&b) && ir->users==2);
- char data[4]={0}; loff_t off=0;
+ char data[8]={0}; loff_t off=0;
  assert(lmi_ir_write(&a,data,0,&off)==0 && !ir->buffer);
  assert(lmi_ir_write(&a,data,3,&off)==-EINVAL && !ir->buffer);
  ir->length=8; assert(lmi_ir_write(&a,data,4,&off)==-EINVAL && !ir->buffer); ir->length=0;
@@ -341,13 +343,93 @@ int main(void) {
  assert(lmi_ir_write(&a,data,4,&off)==-EFAULT && ir->buffer && !transfers);
  copy_error=0; transfer_error=-EIO; assert(lmi_ir_write(&a,data,4,&off)==-EIO);
  transfer_error=0; assert(lmi_ir_write(&b,data,4,&off)==4); void *buffer=ir->buffer;
+ assert(ir->capacity==4);
+ allocation_fail=1;
+ assert(lmi_ir_write(&b,data,8,&off)==-ENOMEM && ir->buffer==buffer && ir->capacity==4);
+ assert(lmi_ir_write(&b,data,4,&off)==4 && ir->buffer==buffer);
+ allocation_fail=0;
+ assert(lmi_ir_write(&b,data,8,&off)==8 && ir->capacity==8);
+ buffer=ir->buffer;
+ assert(lmi_ir_write(&b,data,4,&off)==4 && ir->buffer==buffer && ir->capacity==8);
  assert(!lmi_ir_release(NULL,&a) && ir->buffer==buffer && ir->users==1);
- assert(!lmi_ir_release(NULL,&b) && !ir->buffer && !ir->users && ir->refs.count==1);
+ assert(!lmi_ir_release(NULL,&b) && !ir->buffer && !ir->capacity && !ir->users && ir->refs.count==1);
  struct file c={.private_data=&ir->misc}; assert(!lmi_ir_open(NULL,&c));
  assert(lmi_ir_write(&c,data,4,&off)==4 && ir->buffer);
  assert(!lmi_ir_remove(&spi) && !ir->spi && ir->refs.count==1);
  assert(lmi_ir_write(&c,data,4,&off)==-ENODEV && !ir->lock.locked);
  assert(!lmi_ir_release(NULL,&c)); assert(allocated==released); return 0;
+}
+'''
+        self.run_c(source)
+
+    def test_xlog_lazy_storage_preserves_ring_and_error_semantics(self):
+        source = COMMON + r'''
+#include <fcntl.h>
+#define XLOGBUF_SIZE (1024 * 1024)
+#define XLOGPKG_SIZE 512
+#define min_t(type, a, b) ((type)(a)<(type)(b) ? (type)(a) : (type)(b))
+#define READ_ONCE(value) (value)
+#define wait_event_interruptible(q, cond) (assert(cond), 0)
+struct file { unsigned int f_flags; };
+struct xlogchar_dev {
+ char *buf;
+ struct mutex xlog_mutex;
+ size_t free_size, readindex, writeindex;
+ int wait_q;
+};
+static struct xlogchar_dev *xlogdriver;
+static void *vzalloc(size_t n) {
+ assert(xlogdriver->xlog_mutex.locked); return kzalloc(n,0);
+}
+static void wake_up_interruptible(int *q) {}
+static int copy_error;
+static int copy_from_user(void *to,const void *from,size_t n) {
+ if(copy_error) return 1;
+ memcpy(to,from,n); return 0;
+}
+static int copy_to_user(void *to,const void *from,size_t n) {
+ memcpy(to,from,n); return 0;
+}
+'''
+        for prefix in ('static bool xlog_valid_count(', 'static int xlog_prepare_write(',
+                       'static ssize_t xlogchar_read(', 'static ssize_t xlogchar_write(',
+                       'ssize_t xlogchar_kwrite('):
+            source += function(XLOG, prefix) + '\n'
+        source += r'''
+int main(void) {
+ struct xlogchar_dev state={.free_size=XLOGBUF_SIZE};
+ struct file file={.f_flags=O_NONBLOCK};
+ char input[XLOGPKG_SIZE*2], output[sizeof(input)];
+ for(size_t i=0;i<sizeof(input);i++) input[i]=(char)(i*17);
+ memset(input+XLOGPKG_SIZE, 0x7c, XLOGPKG_SIZE);
+ xlogdriver=&state;
+ assert(xlogchar_read(&file,output,XLOGPKG_SIZE,NULL)==-EAGAIN);
+ assert(xlogchar_write(&file,input,0,NULL)==0);
+ assert(xlogchar_kwrite(input,1)==-EBADMSG && !allocated && !state.buf);
+ allocation_fail=1;
+ assert(xlogchar_kwrite(input,XLOGPKG_SIZE)==-ENOMEM);
+ assert(xlogchar_write(&file,input,XLOGPKG_SIZE,NULL)==-ENOMEM);
+ assert(!state.buf && !state.xlog_mutex.locked && state.free_size==XLOGBUF_SIZE);
+ allocation_fail=0;
+ copy_error=1;
+ assert(xlogchar_write(&file,input,XLOGPKG_SIZE,NULL)==-EFAULT);
+ assert(allocated==1 && state.free_size==XLOGBUF_SIZE && !state.writeindex);
+ assert(xlogchar_read(&file,output,XLOGPKG_SIZE,NULL)==-EAGAIN);
+ copy_error=0;
+ state.readindex=state.writeindex=XLOGBUF_SIZE-XLOGPKG_SIZE;
+ assert(xlogchar_kwrite(input,sizeof(input))==sizeof(input));
+ assert(xlogchar_read(&file,output,sizeof(output),NULL)==sizeof(output));
+ assert(!memcmp(input,output,sizeof(input)) && state.free_size==XLOGBUF_SIZE);
+ assert(xlogchar_write(&file,input,XLOGPKG_SIZE,NULL)==XLOGPKG_SIZE);
+ assert(xlogchar_read(&file,output,XLOGPKG_SIZE,NULL)==XLOGPKG_SIZE);
+ assert(!memcmp(input,output,XLOGPKG_SIZE) && allocated==1);
+ state.free_size=0;
+ assert(xlogchar_write(&file,input,XLOGPKG_SIZE,NULL)==-EAGAIN);
+ assert(xlogchar_kwrite(input,XLOGPKG_SIZE)==-EIO);
+ assert(!state.xlog_mutex.locked);
+ kfree(state.buf);
+ assert(allocated==released);
+ return 0;
 }
 '''
         self.run_c(source)
