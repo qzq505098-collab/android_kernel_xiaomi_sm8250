@@ -66,7 +66,8 @@ public:
             device.id.version = 1;
             device.absmax[ABS_X] = device.absmax[ABS_MT_POSITION_X] = width - 1;
             device.absmax[ABS_Y] = device.absmax[ABS_MT_POSITION_Y] = height - 1;
-            device.absmax[ABS_MT_SLOT] = 0;
+            // Android EventHub ignores an absolute axis when min equals max.
+            device.absmax[ABS_MT_SLOT] = 9;
             device.absmax[ABS_MT_TRACKING_ID] = 65535;
             device.absmax[ABS_MT_TOUCH_MAJOR] = device.absmax[ABS_MT_PRESSURE] = 255;
             write_all(fd, &device, sizeof(device));
