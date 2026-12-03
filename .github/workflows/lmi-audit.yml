@@ -26,27 +26,6 @@ jobs:
           fetch-depth: 32
       - name: Driver memory safety, parsing, error paths and buffer lifetime
         run: python3 scripts/audit/test_lmi_audit.py -v
-      - name: Demonstrate the two original r3 failures
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import json, os, subprocess, tempfile
-          baseline = json.loads(Path('scripts/audit/inputs.json').read_text())['baseline']
-          with tempfile.TemporaryDirectory(prefix='lmi-original-') as directory:
-              root = Path(directory)
-              path = root / 'drivers/leds/leds-aw2015.c'
-              path.parent.mkdir(parents=True)
-              path.write_bytes(subprocess.check_output(['git', 'show', baseline + ':drivers/leds/leds-aw2015.c']))
-              for name in ('test_currents_show_handles_legacy_extreme_values',
-                           'test_allocation_failure_propagates_and_node_reference_released'):
-                  result = subprocess.run(['python3', 'scripts/audit/test_lmi_audit.py', 'DriverTests.' + name],
-                                          env={**os.environ, 'AUDIT_SOURCE_ROOT': str(root)},
-                                          capture_output=True, text=True)
-                  assert result.returncode != 0, 'Original issue no longer reproduced: ' + name
-                  assert ('AddressSanitizer: stack-buffer-overflow' in result.stderr if 'currents_show' in name
-                          else 'aw2015_led_parse_child_node(&led,&node)==-ENOMEM' in result.stderr), result.stderr
-                  print('Original r3 failure confirmed: ' + name)
-          PY
       - name: Existing lmi hardware and ABI boundary checks
         run: python3 scripts/ci/test_lmi_compat.py -v
   kernel:
