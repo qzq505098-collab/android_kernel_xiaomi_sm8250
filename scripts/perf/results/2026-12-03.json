@@ -1,0 +1,529 @@
+{
+  "date": "2026-12-03",
+  "timezone": "Asia/Shanghai",
+  "baseline_source": "d148c171f8a55ea25eda21daaf18c06b937691c4",
+  "candidate_source": "f37b4f8a80dc2cc1bce54641404e10875f5304a2",
+  "combined_candidate_temporarily_booted": true,
+  "independent_candidates_device_tested": false,
+  "permanent_flash_performed": false,
+  "performance_benefit_verified": false,
+  "battery_life_verified": false,
+  "frequency_residency_collected_during_macro_workloads": false,
+  "soc_temperature_collected_during_macro_workloads": false,
+  "phases": [
+    {
+      "label": "r3-before-20261203",
+      "kernel": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r3",
+      "trial_count": 27,
+      "battery_c_range": [
+        33.0,
+        33.5
+      ],
+      "workloads": [
+        {
+          "name": "cpu-0",
+          "metric": "million_iterations_s",
+          "n": 3,
+          "values": [
+            102.725548,
+            102.64104,
+            102.90635
+          ],
+          "median": 102.725548
+        },
+        {
+          "name": "cpu-4",
+          "metric": "million_iterations_s",
+          "n": 3,
+          "values": [
+            449.579212,
+            449.947522,
+            449.522691
+          ],
+          "median": 449.579212
+        },
+        {
+          "name": "cpu-7",
+          "metric": "million_iterations_s",
+          "n": 3,
+          "values": [
+            563.204516,
+            563.167448,
+            562.764813
+          ],
+          "median": 563.167448
+        },
+        {
+          "name": "burst-0",
+          "metric": "work_p95_us",
+          "n": 3,
+          "values": [
+            5935.834,
+            7016.198,
+            6555.73
+          ],
+          "median": 6555.73
+        },
+        {
+          "name": "burst-4",
+          "metric": "work_p95_us",
+          "n": 3,
+          "values": [
+            2473.646,
+            2792.448,
+            2604.948
+          ],
+          "median": 2604.948
+        },
+        {
+          "name": "burst-7",
+          "metric": "work_p95_us",
+          "n": 3,
+          "values": [
+            3389.532,
+            3351.719,
+            3410.104
+          ],
+          "median": 3389.532
+        },
+        {
+          "name": "memory-fault",
+          "metric": "fault_p95_ms",
+          "n": 3,
+          "values": [
+            22.699,
+            22.24,
+            23.087
+          ],
+          "median": 22.699
+        },
+        {
+          "name": "gpu-throughput",
+          "metric": "render_p95_ms",
+          "n": 3,
+          "values": [
+            3.118,
+            2.883,
+            3.073
+          ],
+          "median": 3.073
+        },
+        {
+          "name": "gpu-paced",
+          "metric": "render_p95_ms",
+          "n": 3,
+          "values": [
+            4.989,
+            5.098,
+            4.183
+          ],
+          "median": 4.989
+        }
+      ]
+    },
+    {
+      "label": "perf-p1-20261203",
+      "kernel": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-perf-p1",
+      "trial_count": 27,
+      "battery_c_range": [
+        34.5,
+        34.7
+      ],
+      "workloads": [
+        {
+          "name": "cpu-0",
+          "metric": "million_iterations_s",
+          "n": 3,
+          "values": [
+            100.048607,
+            100.583774,
+            101.262006
+          ],
+          "median": 100.583774
+        },
+        {
+          "name": "cpu-4",
+          "metric": "million_iterations_s",
+          "n": 3,
+          "values": [
+            410.394277,
+            407.017076,
+            408.745026
+          ],
+          "median": 408.745026
+        },
+        {
+          "name": "cpu-7",
+          "metric": "million_iterations_s",
+          "n": 3,
+          "values": [
+            512.912394,
+            513.187046,
+            512.999928
+          ],
+          "median": 512.999928
+        },
+        {
+          "name": "burst-0",
+          "metric": "work_p95_us",
+          "n": 3,
+          "values": [
+            7541.667,
+            7597.344,
+            11959.896
+          ],
+          "median": 7597.344
+        },
+        {
+          "name": "burst-4",
+          "metric": "work_p95_us",
+          "n": 3,
+          "values": [
+            2859.167,
+            3382.187,
+            4037.812
+          ],
+          "median": 3382.187
+        },
+        {
+          "name": "burst-7",
+          "metric": "work_p95_us",
+          "n": 3,
+          "values": [
+            3405.781,
+            3445.781,
+            3421.146
+          ],
+          "median": 3421.146
+        },
+        {
+          "name": "memory-fault",
+          "metric": "fault_p95_ms",
+          "n": 3,
+          "values": [
+            25.485,
+            28.282,
+            27.098
+          ],
+          "median": 27.098
+        },
+        {
+          "name": "gpu-throughput",
+          "metric": "render_p95_ms",
+          "n": 3,
+          "values": [
+            2.837,
+            3.594,
+            2.932
+          ],
+          "median": 2.932
+        },
+        {
+          "name": "gpu-paced",
+          "metric": "render_p95_ms",
+          "n": 3,
+          "values": [
+            3.676,
+            3.691,
+            3.463
+          ],
+          "median": 3.676
+        }
+      ]
+    },
+    {
+      "label": "r3-after-20261203",
+      "kernel": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.1-SUSFS-v2.4.0-upstream-r3",
+      "trial_count": 27,
+      "battery_c_range": [
+        31.2,
+        32.2
+      ],
+      "workloads": [
+        {
+          "name": "cpu-0",
+          "metric": "million_iterations_s",
+          "n": 3,
+          "values": [
+            100.773392,
+            99.838915,
+            98.788277
+          ],
+          "median": 99.838915
+        },
+        {
+          "name": "cpu-4",
+          "metric": "million_iterations_s",
+          "n": 3,
+          "values": [
+            430.775492,
+            431.208217,
+            430.693081
+          ],
+          "median": 430.775492
+        },
+        {
+          "name": "cpu-7",
+          "metric": "million_iterations_s",
+          "n": 3,
+          "values": [
+            551.97455,
+            551.562044,
+            551.770241
+          ],
+          "median": 551.770241
+        },
+        {
+          "name": "burst-0",
+          "metric": "work_p95_us",
+          "n": 3,
+          "values": [
+            7638.073,
+            7637.917,
+            6037.292
+          ],
+          "median": 7637.917
+        },
+        {
+          "name": "burst-4",
+          "metric": "work_p95_us",
+          "n": 3,
+          "values": [
+            3669.063,
+            3349.115,
+            3758.437
+          ],
+          "median": 3669.063
+        },
+        {
+          "name": "burst-7",
+          "metric": "work_p95_us",
+          "n": 3,
+          "values": [
+            3371.875,
+            3012.605,
+            3369.271
+          ],
+          "median": 3369.271
+        },
+        {
+          "name": "memory-fault",
+          "metric": "fault_p95_ms",
+          "n": 3,
+          "values": [
+            25.197,
+            24.501,
+            23.797
+          ],
+          "median": 24.501
+        },
+        {
+          "name": "gpu-throughput",
+          "metric": "render_p95_ms",
+          "n": 3,
+          "values": [
+            3.353,
+            3.418,
+            3.088
+          ],
+          "median": 3.353
+        },
+        {
+          "name": "gpu-paced",
+          "metric": "render_p95_ms",
+          "n": 3,
+          "values": [
+            4.043,
+            4.857,
+            5.034
+          ],
+          "median": 4.857
+        }
+      ]
+    }
+  ],
+  "input": [
+    {
+      "label": "perf-p1-input-controlled-v3",
+      "input_callbacks": 102,
+      "physical_irq_observed": false,
+      "boost_work_count": 6,
+      "removal_work_count": 6,
+      "policy_updates_per_work": [
+        3
+      ],
+      "controlled_boost": true,
+      "temporary_settings_restored": true
+    },
+    {
+      "label": "r3-input-controlled-v3",
+      "input_callbacks": 323,
+      "physical_irq_observed": false,
+      "boost_work_count": 6,
+      "removal_work_count": 6,
+      "policy_updates_per_work": [
+        8
+      ],
+      "controlled_boost": true,
+      "temporary_settings_restored": true
+    },
+    {
+      "label": "perf-p1-input-physical-retry",
+      "input_callbacks": 385,
+      "physical_irq_observed": true,
+      "boost_work_count": 19,
+      "removal_work_count": 19,
+      "policy_updates_per_work": [
+        3
+      ],
+      "controlled_boost": true,
+      "temporary_settings_restored": true
+    },
+    {
+      "label": "r3-input-physical",
+      "input_callbacks": 1801,
+      "physical_irq_observed": true,
+      "boost_work_count": 12,
+      "removal_work_count": 12,
+      "policy_updates_per_work": [
+        8
+      ],
+      "controlled_boost": true,
+      "temporary_settings_restored": true
+    }
+  ],
+  "zram": [
+    {
+      "kernel": "perf-p1",
+      "case": "late",
+      "size_bytes": 67108864,
+      "write_seconds": [
+        0.473,
+        0.469,
+        0.461,
+        0.464,
+        0.472
+      ],
+      "median_seconds": 0.469,
+      "all_readbacks_verified": true,
+      "new_unswapped_device_only": true,
+      "write_fsync": true,
+      "readback_cache_invalidated": true,
+      "direct_io": false
+    },
+    {
+      "kernel": "perf-p1",
+      "case": "random",
+      "size_bytes": 67108864,
+      "write_seconds": [
+        0.698,
+        0.704,
+        0.703,
+        0.71,
+        0.707
+      ],
+      "median_seconds": 0.704,
+      "all_readbacks_verified": true,
+      "new_unswapped_device_only": true,
+      "write_fsync": true,
+      "readback_cache_invalidated": true,
+      "direct_io": false
+    },
+    {
+      "kernel": "perf-p1",
+      "case": "same",
+      "size_bytes": 67108864,
+      "write_seconds": [
+        0.383,
+        0.382,
+        0.384,
+        0.382,
+        0.378
+      ],
+      "median_seconds": 0.382,
+      "all_readbacks_verified": true,
+      "new_unswapped_device_only": true,
+      "write_fsync": true,
+      "readback_cache_invalidated": true,
+      "direct_io": false
+    },
+    {
+      "kernel": "r3",
+      "case": "late",
+      "size_bytes": 67108864,
+      "write_seconds": [
+        0.513,
+        0.514,
+        0.511,
+        0.509,
+        0.495
+      ],
+      "median_seconds": 0.511,
+      "all_readbacks_verified": true,
+      "new_unswapped_device_only": true,
+      "write_fsync": true,
+      "readback_cache_invalidated": true,
+      "direct_io": false
+    },
+    {
+      "kernel": "r3",
+      "case": "random",
+      "size_bytes": 67108864,
+      "write_seconds": [
+        0.73,
+        0.576,
+        0.571,
+        0.722,
+        0.605
+      ],
+      "median_seconds": 0.605,
+      "all_readbacks_verified": true,
+      "new_unswapped_device_only": true,
+      "write_fsync": true,
+      "readback_cache_invalidated": true,
+      "direct_io": false
+    },
+    {
+      "kernel": "r3",
+      "case": "same",
+      "size_bytes": 67108864,
+      "write_seconds": [
+        0.387,
+        0.389,
+        0.393,
+        0.387,
+        0.387
+      ],
+      "median_seconds": 0.387,
+      "all_readbacks_verified": true,
+      "new_unswapped_device_only": true,
+      "write_fsync": true,
+      "readback_cache_invalidated": true,
+      "direct_io": false
+    }
+  ],
+  "measurement_binary_sha256": "7d2ca0d8365555f70d6ed49c4f7a4136e48d3d8d4cd428832fc9d8fc87e70914",
+  "final_checks": {
+    "running_r3": true,
+    "root_ok": true,
+    "selinux_enforcing": true,
+    "partitions_unchanged": true,
+    "no_owned_trace_instances": true,
+    "no_owned_probes": true,
+    "only_original_zram": true,
+    "zram0_config_preserved": true,
+    "boost_matches_pretest_restored_r3": true,
+    "wifi_enabled": true,
+    "wifi_connected": true
+  },
+  "test_files_removed": 6,
+  "runtime_profile_caveats": [
+    "All three phases used the existing powersave governor and userspace frequency writer.",
+    "Input boost was 0 ms/all zero frequencies in r3-before and perf-p1 macro suites.",
+    "After reboot, r3 had 120 ms and CPU0 1344000 kHz; this matched its pre-test state.",
+    "Workload-time frequency residency and SoC temperature were not captured.",
+    "Boot age, background pressure, battery temperature and frequency limits differed.",
+    "Physical gesture totals include different manual actions and are not paired workloads.",
+    "Results cannot establish whole-device speed, game FPS or battery-life improvement."
+  ]
+}

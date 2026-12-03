@@ -8,8 +8,9 @@ Branch: `perf/r3-lab`. The maintenance branch and stable r3 Release are unchange
 Scope: CPU, GPU, memory and touch responsiveness with balanced power behavior.
 Each candidate is a separate commit and can be built independently through
 `lmi-perf.yml` (`target=kernel`, `variant=cpu|touch|gpu|memory|combined|r3`; `all` builds the four isolated variants).
-Artifacts are experimental, with explicit `device_tested=false` and
-`performance_benefit_verified=false` until actual measurements establish otherwise.
+Artifacts are experimental. Their build-time `device_tested=false` flag predates
+the later temporary device test; `performance_benefit_verified=false` still applies
+to the combined whole-device performance claim. See PERFORMANCE-RESULTS.md.
 
 ## Source candidates
 
@@ -48,8 +49,10 @@ checkpoint, flash a phone or publish a Release.
 
 ## Device comparison protocol
 
-The user's latest instruction is to review the plan before deciding whether to
-connect the phone. Device commands, reboots and tests wait for that decision.
+The user authorized temporary boot and automated device tests. A combined-kernel
+session is now recorded in PERFORMANCE-RESULTS.md. Permanent flashing was not
+authorized for this experiment and was not performed. The protocol below remains
+the standard for follow-up comparisons.
 
 1. Refresh actual runtime policies, ROM overrides, module state, battery/charging,
    thermal state, display and supported trace sources. Record every setting that
@@ -95,17 +98,28 @@ connect the phone. Device commands, reboots and tests wait for that decision.
   Their AOSP v2 image IDs were verified. No device command was used to make them.
 - A local fixed-work regression runner is prepared. Its default plan accesses no
   device, and three local tests cover the no-device default and restoring display
-  settings after an interrupted workload or a failed setting write. It has not
-  run on the phone and does not replace input-boost/zram/physical-touch tests.
-- Measurement and virtual-input tools built successfully in run `46928301969`.
-  The benchmark is byte-identical to the original r3 smoke-test binary. The
-  virtual-input tool has not yet been run on the phone.
+  settings after an interrupted workload or a failed setting write. It completed
+  27 trials each on r3-before, perf-p1 and r3-after, restoring display settings.
+- Measurement tools built in run `46928301969`; corrected virtual input built in
+  run `47052228365`. The benchmark remained byte-identical throughout all phases.
+  The corrected input tool scrolled Settings on both kernels. The initial invalid
+  slot-range tool and an empty physical recording window were excluded.
 - A local kernel-only temporary image was assembled from the saved r3 boot,
   retaining its ramdisk and DTB and verifying the AOSP v2 image ID. Its use must
   first be preceded by a fresh check of the phone's installed boot/dtbo hashes.
-- No candidate has been booted, flashed or measured on the phone.
-- No measured performance or battery improvement is claimed. Full goal completion
-  still requires device comparisons and regression checks across all four areas.
+- The combined candidate booted temporarily and passed scoped Wi-Fi, Root,
+  manager-detection and SELinux checks. Physical and generated input confirm
+  8-to-3 policy updates per boost/removal work. Thirty zram write/readback trials
+  passed using a new unswapped device; the existing zram0 was preserved.
+- The four independent variants have not been booted individually.
+- The phone is restored to the unchanged installed r3. Boot/dtbo hashes match;
+  temporary probes/devices/files were cleaned and each test's settings restored.
+- CPU/GPU/memory macro results are mixed and runtime conditions differ, including
+  input boost disabled in the first two phases but enabled after the r3 reboot.
+  Frequency residency/SoC temperature and representative visible frame results
+  remain missing. No overall performance or battery-life improvement is claimed.
+- Full goal completion still requires resolving representative performance and
+  regression concerns. Stable r3 and the maintenance branch are unchanged.
 
 The earlier saved r3 inventory (`2026-12-02T16:20:05Z`) showed `powersave` on the
 three CPU policies and disabled input boost (0 ms and zero boost frequencies).
@@ -116,5 +130,5 @@ comparison, and capture the policy before and after each workload. If boost is
 disabled in the actual target use case, CPU policy-update timing cannot be
 presented as a daily-use benefit until the relevant path is shown to execute.
 
-See [PERFORMANCE-RESULTS.md](PERFORMANCE-RESULTS.md) for the verified build receipt
-and the device evidence that is still required.
+See [PERFORMANCE-RESULTS.md](PERFORMANCE-RESULTS.md) for build provenance, the
+2026-12-03 device comparison, its limitations and per-change acceptance decisions.
