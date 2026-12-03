@@ -158,6 +158,37 @@ struct aw2015_led {
 static int right_led_en_gpio = -1; /* for p1 as4 and as5 hardware */
 static bool right_led_en = false;
 
+/* Parse the complete request before changing any shared LED state. */
+static int aw2015_parse_values(const char *buf, size_t len, int *values,
+			       unsigned int count, unsigned int base)
+{
+	char *input, *cursor, *token;
+	unsigned int parsed = 0;
+	int ret = 0;
+
+	input = kstrndup(buf, len, GFP_KERNEL);
+	if (!input)
+		return -ENOMEM;
+	cursor = input;
+	while ((token = strsep(&cursor, " \t\n\r\v\f"))) {
+		if (!*token)
+			continue;
+		if (parsed == count) {
+			ret = -EINVAL;
+			goto out;
+		}
+		ret = kstrtoint(token, base, &values[parsed]);
+		if (ret)
+			goto out;
+		parsed++;
+	}
+	if (parsed != count)
+		ret = -EINVAL;
+out:
+	kfree(input);
+	return ret;
+}
+
 static int aw2015_write(struct aw2015_led *led, u8 reg, u8 val)
 {
 	int ret = -EINVAL, retry_times = 0;
@@ -390,11 +421,22 @@ static ssize_t aw2015_led_time_store(struct device *dev,
 	struct led_classdev *led_cdev = dev_get_drvdata(dev);
 	struct aw2015_led *led =
 		container_of(led_cdev, struct aw2015_led, cdev);
-	int rc = 0, delay_time_ms = 0, rise_time_ms = 0, hold_time_ms = 0,
+	int values[6], rc, i;
+	int delay_time_ms = 0, rise_time_ms = 0, hold_time_ms = 0,
 	    fall_time_ms = 0, slot_time_ms = 0, off_time_ms = 0;
 
-	rc = sscanf(buf, "%d %d %d %d %d %d", &delay_time_ms, &rise_time_ms,
-		    &hold_time_ms, &fall_time_ms, &slot_time_ms, &off_time_ms);
+	rc = aw2015_parse_values(buf, len, values, ARRAY_SIZE(values), 10);
+	if (rc)
+		return rc;
+	for (i = 0; i < ARRAY_SIZE(values); i++)
+		if (values[i] < 0)
+			return -EINVAL;
+	delay_time_ms = values[0];
+	rise_time_ms = values[1];
+	hold_time_ms = values[2];
+	fall_time_ms = values[3];
+	slot_time_ms = values[4];
+	off_time_ms = values[5];
 
 	mutex_lock(&led->pdata->led->lock);
 	led->pdata->delay_time_ms = (delay_time_ms > MAX_DELAY_TIME_MS) ?
@@ -449,13 +491,21 @@ static ssize_t aw2015_reg_store(struct device *dev,
 	struct aw2015_led *led =
 		container_of(led_cdev, struct aw2015_led, cdev);
 
-	unsigned int databuf[2] = { 0 };
+	int values[2], ret;
 
-	if (2 == sscanf(buf, "%x %x", &databuf[0], &databuf[1])) {
-		aw2015_write(led, (unsigned char)databuf[0],
-			     (unsigned char)databuf[1]);
-	}
+	ret = aw2015_parse_values(buf, len, values, ARRAY_SIZE(values), 16);
+	if (ret)
+		return ret;
+	if (values[0] < 0 || values[0] >= AW2015_REG_MAX ||
+	    !(aw2015_reg_access[values[0]] & REG_WR_ACCESS) ||
+	    values[1] < 0 || values[1] > U8_MAX)
+		return -EINVAL;
+	mutex_lock(&led->pdata->led->lock);
+	ret = aw2015_write(led, values[0], values[1]);
+	mutex_unlock(&led->pdata->led->lock);
 
+	if (ret < 0)
+		return ret;
 	return len;
 }
 
@@ -465,20 +515,21 @@ static ssize_t aw2015_currents_show(struct device *dev,
 	struct led_classdev *led_cdev = dev_get_drvdata(dev);
 	struct aw2015_led *led =
 		container_of(led_cdev, struct aw2015_led, cdev);
-	char tmp_buf[40] = { 0 };
-	ssize_t len = 0, buf_len = sizeof(tmp_buf) / sizeof(char);
+	ssize_t len = 0;
 	int i;
+
+	mutex_lock(&led->pdata->led->lock);
 	for (i = 0; i < 4; ++i) {
 		if (led->pdata->cex & BIT(i))
-			len += snprintf(tmp_buf + len, buf_len - len, "[%d] ",
+			len += scnprintf(buf + len, PAGE_SIZE - len, "[%d] ",
 					led->pdata->currents[i]);
 		else
-			len += snprintf(tmp_buf + len, buf_len - len, "%d ",
+			len += scnprintf(buf + len, PAGE_SIZE - len, "%d ",
 					led->pdata->currents[i]);
 	}
-	len += snprintf(tmp_buf + len, buf_len - len, "\n");
+	len += scnprintf(buf + len, PAGE_SIZE - len, "\n");
+	mutex_unlock(&led->pdata->led->lock);
 
-	strcpy(buf, tmp_buf);
 	return len;
 }
 
@@ -490,9 +541,18 @@ static ssize_t aw2015_currents_store(struct device *dev,
 	struct aw2015_led *led =
 		container_of(led_cdev, struct aw2015_led, cdev);
 
-	sscanf(buf, "%d %d %d %d", &led->pdata->currents[0],
-	       &led->pdata->currents[1], &led->pdata->currents[2],
-	       &led->pdata->currents[3]);
+	int currents[4], i, ret;
+
+	ret = aw2015_parse_values(buf, len, currents, ARRAY_SIZE(currents), 10);
+	if (ret)
+		return ret;
+	for (i = 0; i < ARRAY_SIZE(currents); i++)
+		if (currents[i] < 0 || currents[i] > U8_MAX)
+			return -EINVAL;
+
+	mutex_lock(&led->pdata->led->lock);
+	memcpy(led->pdata->currents, currents, sizeof(currents));
+	mutex_unlock(&led->pdata->led->lock);
 	return len;
 }
 
@@ -529,12 +589,14 @@ static ssize_t aw2015_imax_store(struct device *dev,
 	struct aw2015_led *led =
 		container_of(led_cdev, struct aw2015_led, cdev);
 
-	sscanf(buf, "%d", &led->pdata->imax);
+	int imax, ret;
 
-	if (led->pdata->imax < 0)
-		led->pdata->imax = 0;
-	else if (led->pdata->imax > 3)
-		led->pdata->imax = 3;
+	ret = kstrtoint(buf, 10, &imax);
+	if (ret)
+		return ret;
+	mutex_lock(&led->pdata->led->lock);
+	led->pdata->imax = clamp(imax, 0, 3);
+	mutex_unlock(&led->pdata->led->lock);
 
 	return len;
 }
@@ -560,15 +622,20 @@ static ssize_t aw2015_cex_store(struct device *dev,
 	struct led_classdev *led_cdev = dev_get_drvdata(dev);
 	struct aw2015_led *led =
 		container_of(led_cdev, struct aw2015_led, cdev);
-	int i, cex[4] = { 0 };
-	sscanf(buf, "%d %d %d %d", &cex[0], &cex[1], &cex[2], &cex[3]);
+	int i, ret, cex[4];
 
+	ret = aw2015_parse_values(buf, len, cex, ARRAY_SIZE(cex), 10);
+	if (ret)
+		return ret;
+
+	mutex_lock(&led->pdata->led->lock);
 	for (i = 0; i < sizeof(cex) / sizeof(int); ++i) {
 		if (cex[i])
 			led->pdata->cex |= BIT(i);
 		else
 			led->pdata->cex &= ~BIT(i);
 	}
+	mutex_unlock(&led->pdata->led->lock);
 	return len;
 }
 
@@ -590,15 +657,20 @@ static ssize_t aw2015_mpulse_store(struct device *dev,
 	struct led_classdev *led_cdev = dev_get_drvdata(dev);
 	struct aw2015_led *led =
 		container_of(led_cdev, struct aw2015_led, cdev);
-	int pulse_num = 0;
-	sscanf(buf, "%d", &pulse_num);
+	int pulse_num, ret;
 
+	ret = kstrtoint(buf, 10, &pulse_num);
+	if (ret)
+		return ret;
+
+	mutex_lock(&led->pdata->led->lock);
 	if (pulse_num > 4)
 		led->pdata->mpulse = 0x03;
 	else if (pulse_num < 1)
 		led->pdata->mpulse = 0x00;
 	else
 		led->pdata->mpulse = pulse_num - 1;
+	mutex_unlock(&led->pdata->led->lock);
 
 	return len;
 }
@@ -614,8 +686,11 @@ static ssize_t aw2015_right_led_en_store(struct device *dev,
 					 struct device_attribute *attr,
 					 const char *buf, size_t len)
 {
-	int enable = 0;
-	sscanf(buf, "%d", &enable);
+	int enable, ret;
+
+	ret = kstrtoint(buf, 10, &enable);
+	if (ret)
+		return ret;
 	right_led_en = !!enable;
 
 	if (gpio_is_valid(right_led_en_gpio))
@@ -730,6 +805,7 @@ static int aw2015_led_set_blink(struct led_classdev *led_cdev,
 	u8 val = 0;
 	bool blink = *on_ms > 0;
 
+	mutex_lock(&led->pdata->led->lock);
 	/* enable regulators if they are disabled */
 	/* enable aw2015 if disabled */
 	aw2015_read(led, AW2015_REG_GCR, &val);
@@ -777,6 +853,7 @@ static int aw2015_led_set_blink(struct led_classdev *led_cdev,
 				     AW2015_LED_CHARGE_DISABLE_MASK);
 	}
 
+	mutex_unlock(&led->pdata->led->lock);
 	return 0;
 }
 
@@ -799,6 +876,7 @@ static int aw2015_led_parse_child_node(struct aw2015_led *led_array,
 		if (!pdata) {
 			dev_err(&led->client->dev,
 				"Failed to allocate memory\n");
+			rc = -ENOMEM;
 			goto free_err;
 		}
 		pdata->led = led_array;
@@ -816,6 +894,10 @@ static int aw2015_led_parse_child_node(struct aw2015_led *led_array,
 		if (rc < 0) {
 			dev_err(&led->client->dev,
 				"Failure reading id, rc = %d\n", rc);
+			goto free_pdata;
+		}
+		if (led->id < 0 || led->id >= 3) {
+			rc = -EINVAL;
 			goto free_pdata;
 		}
 
@@ -911,15 +993,18 @@ free_class:
 	cancel_work_sync(&led_array[parsed_leds].brightness_work);
 	devm_kfree(&led->client->dev, led_array[parsed_leds].pdata);
 	led_array[parsed_leds].pdata = NULL;
+	of_node_put(temp);
 	return rc;
 
 free_pdata:
 	aw2015_led_err_handle(led_array, parsed_leds);
 	devm_kfree(&led->client->dev, led_array[parsed_leds].pdata);
+	of_node_put(temp);
 	return rc;
 
 free_err:
 	aw2015_led_err_handle(led_array, parsed_leds);
+	of_node_put(temp);
 	return rc;
 }
 
