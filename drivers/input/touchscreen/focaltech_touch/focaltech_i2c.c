@@ -62,99 +62,80 @@ static DEFINE_MUTEX(i2c_rw_access);
 * functions body
 *****************************************************************************/
 
-/************************************************************************
-* Name: fts_i2c_read
-* Brief: i2c read
-* Input: i2c info, write buf, write len, read buf, read len
-* Output: get data in the 3rd buf
-* Return: fail <0
-***********************************************************************/
-int fts_i2c_read(struct i2c_client *client, char *writebuf, int writelen, char *readbuf, int readlen)
+/* Preserve the message count on success for the existing callers. */
+static int fts_i2c_xfer(struct i2c_client *client, struct i2c_msg *msgs,
+			int count)
 {
-	int ret = 0;
-	int i = 0;
+	int attempt, ret;
 
 	mutex_lock(&i2c_rw_access);
-
-	if (readlen > 0) {
-		if (writelen > 0) {
-			struct i2c_msg msgs[] = {
-				{
-				 .addr = client->addr,
-				 .flags = 0,
-				 .len = writelen,
-				 .buf = writebuf,
-				 },
-				{
-				 .addr = client->addr,
-				 .flags = I2C_M_RD,
-				 .len = readlen,
-				 .buf = readbuf,
-				 },
-			};
-			for (i = 0; i < I2C_RETRY_NUMBER; i++) {
-				ret = i2c_transfer(client->adapter, msgs, 2);
-				if (ret < 0) {
-					FTS_ERROR("[IIC]: i2c_transfer(write) error, ret=%d!!", ret);
-				} else
-					break;
-			}
-		} else {
-			struct i2c_msg msgs[] = {
-				{
-				 .addr = client->addr,
-				 .flags = I2C_M_RD,
-				 .len = readlen,
-				 .buf = readbuf,
-				 },
-			};
-			for (i = 0; i < I2C_RETRY_NUMBER; i++) {
-				ret = i2c_transfer(client->adapter, msgs, 1);
-				if (ret < 0) {
-					FTS_ERROR("[IIC]: i2c_transfer(read) error, ret=%d!!", ret);
-				} else
-					break;
-			}
-		}
+	for (attempt = 0; attempt < I2C_RETRY_NUMBER; attempt++) {
+		ret = i2c_transfer(client->adapter, msgs, count);
+		if (ret == count)
+			break;
 	}
-
 	mutex_unlock(&i2c_rw_access);
+
+	if (ret != count) {
+		dev_err_ratelimited(&client->dev,
+				    "I2C transfer incomplete: expected %d, got %d\n",
+				    count, ret);
+		if (ret >= 0)
+			ret = -EIO;
+	}
 	return ret;
 }
 
-/************************************************************************
-* Name: fts_i2c_write
-* Brief: i2c write
-* Input: i2c info, write buf, write len
-* Output: no
-* Return: fail <0
-***********************************************************************/
-int fts_i2c_write(struct i2c_client *client, char *writebuf, int writelen)
+int fts_i2c_read(struct i2c_client *client, char *writebuf, int writelen,
+		 char *readbuf, int readlen)
 {
-	int ret = 0;
-	int i = 0;
+	struct i2c_msg msgs[2];
+	int count = 0;
+	u8 command;
 
-	mutex_lock(&i2c_rw_access);
-	if (writelen > 0) {
-		struct i2c_msg msgs[] = {
-			{
-			 .addr = client->addr,
-			 .flags = 0,
-			 .len = writelen,
-			 .buf = writebuf,
-			 },
+	if (readlen < 0 || readlen > U16_MAX || writelen < 0 || writelen > U16_MAX)
+		return -EINVAL;
+	if (!readlen)
+		return 0;
+	if (!readbuf || (writelen && !writebuf))
+		return -EINVAL;
+
+	if (writelen) {
+		msgs[count++] = (struct i2c_msg) {
+			.addr = client->addr,
+			.len = writelen,
+			.buf = (u8 *)writebuf,
 		};
-		for (i = 0; i < I2C_RETRY_NUMBER; i++) {
-			ret = i2c_transfer(client->adapter, msgs, 1);
-			if (ret < 0) {
-				FTS_ERROR("%s: i2c_transfer(write) error, ret=%d", __func__, ret);
-			} else
-				break;
+		/* An in-place read must retry with the original register address. */
+		if (writelen == 1 && writebuf == readbuf) {
+			command = *writebuf;
+			msgs[0].buf = &command;
 		}
 	}
-	mutex_unlock(&i2c_rw_access);
+	msgs[count++] = (struct i2c_msg) {
+		.addr = client->addr,
+		.flags = I2C_M_RD,
+		.len = readlen,
+		.buf = (u8 *)readbuf,
+	};
+	return fts_i2c_xfer(client, msgs, count);
+}
 
-	return ret;
+int fts_i2c_write(struct i2c_client *client, char *writebuf, int writelen)
+{
+	struct i2c_msg msg;
+
+	if (writelen < 0 || writelen > U16_MAX || (writelen && !writebuf))
+		return -EINVAL;
+	if (!writelen)
+		return 0;
+
+	msg = (struct i2c_msg) {
+		.addr = client->addr,
+		.len = writelen,
+		.buf = (u8 *)writebuf,
+	};
+	return fts_i2c_xfer(client, &msg, 1);
 }
 
 /************************************************************************
