@@ -96,10 +96,13 @@ def verify():
     for name in PINS['disabled_config']:
         assert delta['CONFIG_' + name] == ['y', 'n'], name
     symbols = (output / 'System.map').read_text()
+    for option in ('CONFIG_TOUCHSCREEN_FTS', 'CONFIG_TOUCHSCREEN_FTS_FOD'):
+        assert new[option] == 'y', option
     for name in ('kernelsu_init', 'susfs_init', 'susfs_security_context_to_sid',
                  'susfs_security_compute_av_user', 'ksu_selinux_hide_init',
                  'ksu_seccomp_allow_driver_install', 'mi_reclaim_global', 'reclaim_global',
-                 'ramoops_memreserve', 'msm_register_ramoops_device'):
+                 'ramoops_memreserve', 'msm_register_ramoops_device',
+                 'fts_i2c_read', 'fts_i2c_write', 'fts_ts_interrupt'):
         assert re.search(r' [tT] ' + name + r'$', symbols, re.M), name
     assert re.search(r' [a-zA-Z] __tracepoint_android_vh_do_send_sig_info$', symbols, re.M)
     packages = list(ROOT.glob('APTKernel_MIUI_lmi_FinaSU-*-SUSFS-*.zip'))
