@@ -6,6 +6,7 @@ on:
       - 'drivers/leds/leds-aw2015.c'
       - 'drivers/media/rc/ir-spi-lmi.c'
       - 'drivers/char/xlogchar.c'
+      - 'drivers/soc/qcom/msm_performance.c'
       - 'arch/arm64/configs/lmi_defconfig'
       - 'build_kernel.sh'
       - 'scripts/audit/**'

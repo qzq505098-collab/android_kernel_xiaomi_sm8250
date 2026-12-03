@@ -84,6 +84,7 @@ static int scnprintf(char *s, size_t n, const char *fmt, ...) {
 AW = 'drivers/leds/leds-aw2015.c'
 IR = 'drivers/media/rc/ir-spi-lmi.c'
 XLOG = 'drivers/char/xlogchar.c'
+MSM_PERF = 'drivers/soc/qcom/msm_performance.c'
 AW_BASE = COMMON + r'''
 struct aw2015_led;
 struct aw2015_platform_data {
@@ -429,6 +430,84 @@ int main(void) {
  assert(!state.xlog_mutex.locked);
  kfree(state.buf);
  assert(allocated==released);
+ return 0;
+}
+'''
+        self.run_c(source)
+
+    def test_frequency_limit_updates_preserve_cluster_selection(self):
+        source = COMMON + r'''
+#define NCPU 8
+#define READ_ONCE(x) (x)
+#define per_cpu(array, cpu) ((array)[cpu])
+#define for_each_cpu(cpu, mask) for((cpu)=0;(cpu)<NCPU;(cpu)++) if((mask)->bits & BIT(cpu))
+struct cpumask { unsigned int bits; };
+typedef struct cpumask cpumask_var_t[1];
+struct cpufreq_policy { unsigned int min, max; const struct cpumask *related_cpus; };
+struct cpu_status { unsigned int min, max; };
+struct kernel_param { int unused; };
+static struct cpu_status msm_perf_cpu_stats[NCPU];
+static const unsigned int nr_cpu_ids = NCPU;
+static struct cpumask clusters[]={{0x0f},{0x70},{0x80}};
+static struct cpufreq_policy policies[]={{600,1800,&clusters[0]},
+                                         {800,2400,&clusters[1]},
+                                         {900,2800,&clusters[2]}};
+static unsigned int online, missing, updated, lookups, references, locked;
+static void get_online_cpus(void) { assert(!locked); locked=1; }
+static void put_online_cpus(void) { assert(locked && !references); locked=0; }
+static bool cpu_possible(unsigned int cpu) { return cpu < NCPU; }
+static bool cpu_online(unsigned int cpu) { return (online & BIT(cpu)) != 0; }
+static void cpumask_clear(struct cpumask *mask) { mask->bits=0; }
+static void cpumask_set_cpu(unsigned int cpu,struct cpumask *mask) { mask->bits|=BIT(cpu); }
+static void cpumask_andnot(struct cpumask *dest,const struct cpumask *a,const struct cpumask *b) {
+ assert(locked && references==1); dest->bits=a->bits & ~b->bits;
+}
+static struct cpufreq_policy *cpufreq_cpu_get(unsigned int cpu) {
+ assert(locked && !references); lookups++;
+ if(!cpu_online(cpu) || (missing & BIT(cpu))) return NULL;
+ references++;
+ return &policies[cpu<4 ? 0 : cpu<7 ? 1 : 2];
+}
+static void cpufreq_cpu_put(struct cpufreq_policy *policy) { assert(locked && references==1); references--; }
+static void cpufreq_update_policy(unsigned int cpu) {
+ assert(locked && !references && !(updated & BIT(cpu))); updated|=BIT(cpu);
+}
+'''
+        for prefix in ('static void update_cpu_limits(', 'static int set_cpu_min_freq(',
+                       'static int set_cpu_max_freq('):
+            source += function(MSM_PERF, prefix) + '\n'
+        source += r'''
+int main(void) {
+ for(unsigned int selector=0;selector<2;selector++) {
+  for(online=0;online<=255;online++) for(unsigned int bits=0;bits<=255;bits++) {
+   for(unsigned int cpu=0;cpu<NCPU;cpu++) {
+    struct cpufreq_policy *policy=&policies[cpu<4 ? 0 : cpu<7 ? 1 : 2];
+    msm_perf_cpu_stats[cpu].min=policy->min+((cpu&1) ? 0 : 300);
+    msm_perf_cpu_stats[cpu].max=policy->max-((cpu&1) ? 300 : 0);
+   }
+   updated=0;
+   struct cpumask requested={bits};
+   update_cpu_limits(&requested,selector==0);
+   unsigned int expected=0;
+   for(unsigned int i=0;i<ARRAY_SIZE(clusters);i++) {
+    unsigned int group=clusters[i].bits & online & bits;
+    if(group) {
+     unsigned int lowest=group & (0U-group);
+     if(lowest & (selector==0 ? 0x55 : 0xaa)) expected|=lowest;
+    }
+   }
+   assert(updated==expected && !locked && !references);
+  }
+ }
+ online=255; missing=BIT(0); updated=lookups=0;
+ assert(!set_cpu_min_freq("0:600 1:900 2:900 3:900 4:800 5:800 6:800 7:1200",NULL));
+ assert(updated==(BIT(1)|BIT(7)) && lookups==4);
+ missing=0; updated=lookups=0;
+ assert(!set_cpu_max_freq("0:1800 1:1000 4:2100 5:2100 7:2800\n",NULL));
+ assert(updated==BIT(4) && lookups==3 && msm_perf_cpu_stats[1].max==1000);
+ updated=lookups=0;
+ assert(!set_cpu_min_freq("7:900",NULL) && !updated && lookups==1);
+ assert(set_cpu_max_freq("7",NULL)==-EINVAL);
  return 0;
 }
 '''

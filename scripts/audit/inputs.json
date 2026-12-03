@@ -1,20 +1,22 @@
 {
   "baseline": "d148c171f8a55ea25eda21daaf18c06b937691c4",
   "r3_config_sha256": "5dd11acccd4b3ac7f9a91dc0487796e43f6a70c24813b7d7c702bd53a770d8f9",
-  "runtime_label": "audit-r2",
+  "runtime_label": "audit-r3",
   "source_paths": [
     "drivers/leds/leds-aw2015.c",
     "drivers/media/rc/ir-spi-lmi.c",
     "arch/arm64/configs/lmi_defconfig",
     "build_kernel.sh",
-    "drivers/char/xlogchar.c"
+    "drivers/char/xlogchar.c",
+    "drivers/soc/qcom/msm_performance.c"
   ],
   "changes": {
     "aw2015": "ef2e55025f033634f1e9a1de13e4935ad1f02f62",
     "ir": "d6a858d4a28bb60f79377371d70986917d1dfb0e",
     "slim": "9495c59995ad4363936e204fb3760a09c131d8fe",
     "xlog_memory": "d29d253f4bc7138af51571edf112cc7bacce34a7",
-    "ir_memory": "6143d0479aeabaae1d1a8ee425375c6238fa72ae"
+    "ir_memory": "6143d0479aeabaae1d1a8ee425375c6238fa72ae",
+    "frequency_limits": "77dae23c27471c000c732dd8fb6a3209e9e5b004"
   },
   "disabled_config": [
     "IKHEADERS",
