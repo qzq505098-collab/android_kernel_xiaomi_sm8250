@@ -9,6 +9,8 @@
 #include <linux/moduleparam.h>
 #include <linux/cpumask.h>
 #include <linux/cpufreq.h>
+#include <linux/ctype.h>
+#include <linux/string.h>
 #include <linux/slab.h>
 #include <linux/sched.h>
 #include <linux/tick.h>
@@ -88,45 +90,102 @@ static void update_cpu_limits(struct cpumask *limit_mask, bool minimum)
 	put_online_cpus();
 }
 
-static int set_cpu_min_freq(const char *buf, const struct kernel_param *kp)
+static int parse_cpu_limit_number(const char **cursor, unsigned int *number)
 {
-	int i, ntokens = 0;
-	unsigned int val, cpu;
-	const char *cp = buf;
-	struct cpu_status *i_cpu_stats;
-	cpumask_var_t limit_mask;
+	const char *p = *cursor;
+	u64 value = 0;
 
-	while ((cp = strpbrk(cp + 1, " :")))
-		ntokens++;
+	if (*p < '0' || *p > '9')
+		return -EINVAL;
+	do {
+		value = value * 10 + (*p++ - '0');
+		if (value > UINT_MAX)
+			return -ERANGE;
+	} while (*p >= '0' && *p <= '9');
 
-	/* CPU:value pair */
-	if (!(ntokens % 2))
+	*cursor = p;
+	*number = value;
+	return 0;
+}
+
+static int parse_cpu_limits(const char *buf, struct cpumask *mask,
+			    unsigned int *values)
+{
+	const char *p = skip_spaces(buf);
+	unsigned int cpu, value;
+	int ret;
+
+	if (!*p)
 		return -EINVAL;
 
-	cp = buf;
-	cpumask_clear(limit_mask);
-	for (i = 0; i < ntokens; i += 2) {
-		if (sscanf(cp, "%u:%u", &cpu, &val) != 2)
+	do {
+		ret = parse_cpu_limit_number(&p, &cpu);
+		if (ret)
+			return ret;
+		if (*p != ':' || cpu >= nr_cpu_ids)
 			return -EINVAL;
-		if (cpu >= nr_cpu_ids)
-			break;
-
+		p = skip_spaces(p + 1);
+		ret = parse_cpu_limit_number(&p, &value);
+		if (ret)
+			return ret;
+		if (*p && !isspace(*p))
+			return -EINVAL;
 		if (cpu_possible(cpu)) {
-			i_cpu_stats = &per_cpu(msm_perf_cpu_stats, cpu);
-
-			i_cpu_stats->min = val;
-			cpumask_set_cpu(cpu, limit_mask);
+			values[cpu] = value;
+			cpumask_set_cpu(cpu, mask);
 		}
+		p = skip_spaces(p);
+	} while (*p);
 
-		cp = strchr(cp, ' ');
-		if (cp)
-			cp++;
-		else if (i + 2 < ntokens)
-			return -EINVAL;
+	return 0;
+}
+
+static int set_cpu_freq(const char *buf, bool minimum)
+{
+	/* Keep the common eight-CPU request on the stack. */
+	unsigned int small_values[8];
+	unsigned int *values = small_values;
+	cpumask_var_t limit_mask;
+	unsigned int cpu;
+	int ret;
+
+	if (nr_cpu_ids > ARRAY_SIZE(small_values)) {
+		values = kmalloc_array(nr_cpu_ids, sizeof(*values), GFP_KERNEL);
+		if (!values)
+			return -ENOMEM;
+	}
+	if (!zalloc_cpumask_var(&limit_mask, GFP_KERNEL)) {
+		ret = -ENOMEM;
+		goto free_values;
 	}
 
-	update_cpu_limits(limit_mask, true);
-	return 0;
+	/* Validate the entire request before modifying the saved limits. */
+	ret = parse_cpu_limits(buf, limit_mask, values);
+	if (ret)
+		goto free_mask;
+
+	for_each_cpu(cpu, limit_mask) {
+		struct cpu_status *stats = &per_cpu(msm_perf_cpu_stats, cpu);
+
+		if (minimum)
+			WRITE_ONCE(stats->min, values[cpu]);
+		else
+			WRITE_ONCE(stats->max, values[cpu]);
+	}
+	if (!cpumask_empty(limit_mask))
+		update_cpu_limits(limit_mask, minimum);
+
+free_mask:
+	free_cpumask_var(limit_mask);
+free_values:
+	if (values != small_values)
+		kfree(values);
+	return ret;
+}
+
+static int set_cpu_min_freq(const char *buf, const struct kernel_param *kp)
+{
+	return set_cpu_freq(buf, true);
 }
 
 static int get_cpu_min_freq(char *buf, const struct kernel_param *kp)
@@ -136,7 +195,7 @@ static int get_cpu_min_freq(char *buf, const struct kernel_param *kp)
 	for_each_present_cpu(cpu) {
 		cnt += snprintf(buf + cnt, PAGE_SIZE - cnt,
 				"%d:%u ", cpu,
-				per_cpu(msm_perf_cpu_stats, cpu).min);
+				READ_ONCE(per_cpu(msm_perf_cpu_stats, cpu).min));
 	}
 	cnt += snprintf(buf + cnt, PAGE_SIZE - cnt, "\n");
 	return cnt;
@@ -150,42 +209,7 @@ module_param_cb(cpu_min_freq, &param_ops_cpu_min_freq, NULL, 0644);
 
 static int set_cpu_max_freq(const char *buf, const struct kernel_param *kp)
 {
-	int i, ntokens = 0;
-	unsigned int val, cpu;
-	const char *cp = buf;
-	struct cpu_status *i_cpu_stats;
-	cpumask_var_t limit_mask;
-
-	while ((cp = strpbrk(cp + 1, " :")))
-		ntokens++;
-
-	/* CPU:value pair */
-	if (!(ntokens % 2))
-		return -EINVAL;
-
-	cp = buf;
-	cpumask_clear(limit_mask);
-	for (i = 0; i < ntokens; i += 2) {
-		if (sscanf(cp, "%u:%u", &cpu, &val) != 2)
-			return -EINVAL;
-		if (cpu >= nr_cpu_ids)
-			break;
-
-		if (cpu_possible(cpu)) {
-			i_cpu_stats = &per_cpu(msm_perf_cpu_stats, cpu);
-
-			i_cpu_stats->max = val;
-			cpumask_set_cpu(cpu, limit_mask);
-		}
-		cp = strchr(cp, ' ');
-		if (cp)
-			cp++;
-		else if (i + 2 < ntokens)
-			return -EINVAL;
-	}
-
-	update_cpu_limits(limit_mask, false);
-	return 0;
+	return set_cpu_freq(buf, false);
 }
 
 static int get_cpu_max_freq(char *buf, const struct kernel_param *kp)
@@ -195,7 +219,7 @@ static int get_cpu_max_freq(char *buf, const struct kernel_param *kp)
 	for_each_present_cpu(cpu) {
 		cnt += snprintf(buf + cnt, PAGE_SIZE - cnt,
 				"%d:%u ", cpu,
-				per_cpu(msm_perf_cpu_stats, cpu).max);
+				READ_ONCE(per_cpu(msm_perf_cpu_stats, cpu).max));
 	}
 	cnt += snprintf(buf + cnt, PAGE_SIZE - cnt, "\n");
 	return cnt;
@@ -292,7 +316,8 @@ static int perf_adjust_notify(struct notifier_block *nb, unsigned long val,
 	struct cpufreq_policy *policy = data;
 	unsigned int cpu = policy->cpu;
 	struct cpu_status *cpu_st = &per_cpu(msm_perf_cpu_stats, cpu);
-	unsigned int min = cpu_st->min, max = cpu_st->max;
+	unsigned int min = READ_ONCE(cpu_st->min);
+	unsigned int max = READ_ONCE(cpu_st->max);
 
 
 	if (val != CPUFREQ_ADJUST)
