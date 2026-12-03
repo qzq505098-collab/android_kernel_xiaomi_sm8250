@@ -85,6 +85,7 @@ AW = 'drivers/leds/leds-aw2015.c'
 IR = 'drivers/media/rc/ir-spi-lmi.c'
 XLOG = 'drivers/char/xlogchar.c'
 MSM_PERF = 'drivers/soc/qcom/msm_performance.c'
+KGSL = 'drivers/gpu/msm/kgsl_pwrscale.c'
 AW_BASE = COMMON + r'''
 struct aw2015_led;
 struct aw2015_platform_data {
@@ -508,6 +509,78 @@ int main(void) {
  updated=lookups=0;
  assert(!set_cpu_min_freq("7:900",NULL) && !updated && lookups==1);
  assert(set_cpu_max_freq("7",NULL)==-EINVAL);
+ return 0;
+}
+'''
+        self.run_c(source)
+
+    def test_gpu_clock_read_and_accounting_per_sample(self):
+        source = COMMON + r'''
+typedef int64_t ktime_t;
+struct counters { unsigned long busy_time, ram_time, ram_wait; };
+struct kgsl_pwrscale { ktime_t time; struct counters accum_stats; };
+struct kgsl_pwrctrl { int bus_control, bus_mod; };
+struct kgsl_device {
+ struct kgsl_pwrscale pwrscale; struct kgsl_pwrctrl pwrctrl;
+ struct mutex mutex; int active_context_count;
+};
+struct device { struct kgsl_device *data; };
+struct xstats { unsigned long ram_time, ram_wait; int mod; };
+struct devfreq_dev_status { unsigned long total_time, busy_time, current_frequency; void *private_data; };
+static struct xstats last_b;
+static struct devfreq_dev_status last_status = {.private_data = &last_b};
+static ktime_t clock_us, read_cost;
+static unsigned int clock_reads;
+static unsigned long sample_busy, recorded_total, recorded_busy;
+static void *dev_get_drvdata(struct device *dev) { return dev->data; }
+static ktime_t ktime_get(void) { clock_reads++; return clock_us; }
+static unsigned long ktime_us_delta(ktime_t a, ktime_t b) { assert(a>=b); return a-b; }
+static void kgsl_pwrscale_update_stats(struct kgsl_device *dev) {
+ assert(dev->mutex.locked);
+ clock_us+=read_cost;
+ dev->pwrscale.accum_stats.busy_time+=sample_busy;
+ dev->pwrscale.accum_stats.ram_time+=19;
+ dev->pwrscale.accum_stats.ram_wait+=3;
+}
+static unsigned long kgsl_pwrctrl_active_freq(struct kgsl_pwrctrl *pwr) { return 587000000; }
+static void kgsl_pwrctrl_busy_time(struct kgsl_device *dev, unsigned long total, unsigned long busy) {
+ recorded_total=total; recorded_busy=busy;
+}
+#define trace_kgsl_pwrstats(...) ((void)0)
+'''
+        source += function(KGSL, 'int kgsl_devfreq_get_dev_status(') + '\n'
+        source += function(KGSL, 'int kgsl_busmon_get_dev_status(') + r'''
+int main(void) {
+ struct kgsl_device gpu={.pwrctrl={.bus_control=1,.bus_mod=2}};
+ struct device dev={.data=&gpu}, absent={0};
+ struct devfreq_dev_status stat;
+ assert(kgsl_devfreq_get_dev_status(&absent,&stat)==-ENODEV);
+ assert(kgsl_devfreq_get_dev_status(&dev,NULL)==-EINVAL && !clock_reads);
+ const ktime_t begin=1000000;
+ clock_us=gpu.pwrscale.time=begin;
+ unsigned long sum=0;
+ for(unsigned int i=0;i<100;i++) {
+  ktime_t previous=clock_us;
+  clock_us+=(i%2 ? 1000 : 16667);
+  read_cost=(i%7)*137+1;
+  sample_busy=i%3 ? 700 : 0;
+  assert(!kgsl_devfreq_get_dev_status(&dev,&stat));
+  assert(clock_reads==i+1 && gpu.pwrscale.time==clock_us);
+  assert(stat.total_time==(unsigned long)(clock_us-previous));
+  assert(stat.busy_time==sample_busy && stat.current_frequency==587000000);
+  assert(stat.private_data==&gpu.active_context_count);
+  assert(recorded_total==stat.total_time && recorded_busy==stat.busy_time);
+  struct xstats bus={0};
+  struct devfreq_dev_status bus_status={.private_data=&bus};
+  assert(!kgsl_busmon_get_dev_status(&dev,&bus_status));
+  assert(bus_status.total_time==stat.total_time && bus_status.busy_time==stat.busy_time);
+  assert(bus_status.current_frequency==stat.current_frequency);
+  assert(bus.ram_time==19 && bus.ram_wait==3 && bus.mod==2);
+  assert(!gpu.mutex.locked && !gpu.pwrscale.accum_stats.busy_time);
+  assert(!gpu.pwrscale.accum_stats.ram_time && !gpu.pwrscale.accum_stats.ram_wait);
+  sum+=stat.total_time;
+ }
+ assert(sum==(unsigned long)(clock_us-begin));
  return 0;
 }
 '''
