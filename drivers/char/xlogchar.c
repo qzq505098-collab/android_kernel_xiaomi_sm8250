@@ -22,6 +22,7 @@
 #include <linux/slab.h>
 #include <linux/uaccess.h>
 #include <linux/poll.h>
+#include <linux/vmalloc.h>
 #include "xlogchar.h"
 
 static struct xlogchar_dev *xlogdriver;
@@ -29,6 +30,19 @@ static struct xlogchar_dev *xlogdriver;
 static bool xlog_valid_count(size_t count)
 {
 	return count <= XLOGBUF_SIZE && !(count % XLOGPKG_SIZE);
+}
+
+/* Call with xlog_mutex held. Readers cannot see data until a write commits. */
+static int xlog_prepare_write(size_t count, int full_error)
+{
+	if (xlogdriver->free_size < count)
+		return full_error;
+	if (!xlogdriver->buf) {
+		xlogdriver->buf = vzalloc(XLOGBUF_SIZE);
+		if (!xlogdriver->buf)
+			return -ENOMEM;
+	}
+	return 0;
 }
 
 static ssize_t xlogchar_read(struct file *file, char __user *buf, size_t count,
@@ -82,9 +96,10 @@ static ssize_t xlogchar_write(struct file *file, const char __user *buf,
 	ret = mutex_lock_interruptible(&xlogdriver->xlog_mutex);
 	if (ret)
 		return ret;
-	if (xlogdriver->free_size < count) {
+	ret = xlog_prepare_write(count, file->f_flags & O_NONBLOCK ? -EAGAIN : -EIO);
+	if (ret) {
 		mutex_unlock(&xlogdriver->xlog_mutex);
-		return file->f_flags & O_NONBLOCK ? -EAGAIN : -EIO;
+		return ret;
 	}
 	first = min_t(size_t, count, XLOGBUF_SIZE - xlogdriver->writeindex);
 	if (copy_from_user(xlogdriver->buf + xlogdriver->writeindex, buf, first) ||
@@ -103,6 +118,7 @@ static ssize_t xlogchar_write(struct file *file, const char __user *buf,
 ssize_t xlogchar_kwrite(const char *buf, size_t count)
 {
 	size_t first;
+	int ret;
 
 	if (!xlogdriver)
 		return -ENODEV;
@@ -113,9 +129,10 @@ ssize_t xlogchar_kwrite(const char *buf, size_t count)
 	if (!buf)
 		return -EINVAL;
 	mutex_lock(&xlogdriver->xlog_mutex);
-	if (xlogdriver->free_size < count) {
+	ret = xlog_prepare_write(count, -EIO);
+	if (ret) {
 		mutex_unlock(&xlogdriver->xlog_mutex);
-		return -EIO;
+		return ret;
 	}
 	first = min_t(size_t, count, XLOGBUF_SIZE - xlogdriver->writeindex);
 	memcpy(xlogdriver->buf + xlogdriver->writeindex, buf, first);
@@ -158,11 +175,6 @@ static int __init xlogchar_init(void)
 	xlogdriver = kzalloc(sizeof(*xlogdriver) + sizeof("xlog"), GFP_KERNEL);
 	if (!xlogdriver)
 		return -ENOMEM;
-	xlogdriver->buf = kzalloc(XLOGBUF_SIZE, GFP_KERNEL);
-	if (!xlogdriver->buf) {
-		ret = -ENOMEM;
-		goto free_driver;
-	}
 	mutex_init(&xlogdriver->xlog_mutex);
 	init_waitqueue_head(&xlogdriver->wait_q);
 	xlogdriver->name = (char *)(xlogdriver + 1);
@@ -171,7 +183,7 @@ static int __init xlogchar_init(void)
 	xlogdriver->num = 1;
 	ret = alloc_chrdev_region(&dev, 0, 1, "xlog");
 	if (ret)
-		goto free_buffer;
+		goto free_driver;
 	xlogdriver->major = MAJOR(dev);
 	xlogdriver->minor_start = MINOR(dev);
 	xlogdriver->cdev = cdev_alloc();
@@ -205,9 +217,8 @@ delete_cdev:
 	cdev_del(xlogdriver->cdev);
 unregister_region:
 	unregister_chrdev_region(dev, 1);
-free_buffer:
-	kfree(xlogdriver->buf);
 free_driver:
+	vfree(xlogdriver->buf);
 	kfree(xlogdriver);
 	xlogdriver = NULL;
 	return ret;
@@ -221,7 +232,7 @@ static void __exit xlogchar_exit(void)
 	class_destroy(xlogdriver->xlogchar_class);
 	cdev_del(xlogdriver->cdev);
 	unregister_chrdev_region(dev, 1);
-	kfree(xlogdriver->buf);
+	vfree(xlogdriver->buf);
 	kfree(xlogdriver);
 	xlogdriver = NULL;
 }

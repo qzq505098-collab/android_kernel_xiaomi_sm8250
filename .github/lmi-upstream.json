@@ -26,13 +26,36 @@
   },
   "checked_month": "2026-12",
   "last_success": {
-    "fingerprint": "da8ec142097cc08607b9d48d0afee1c132b1ca08b3f01cd3ae84e076e5c5eef2",
-    "compiled_source": "b013f590ece755ffbb0f7214432aded093970b54",
-    "run_url": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/47185809818",
-    "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.2-SUSFS-v2.4.0-upstream-r3",
-    "package": "APTKernel_MIUI_lmi_FinaSU-v1.8.2-SUSFS-v2.4.0-SELinuxQuery_20261203_194727_anykernel3_b013f590.zip",
-    "sha256": "fc303e0170d5bba4ffb561b35ced8125e024838e88227e8407a88fb250c5750a",
-    "device_tested": false,
-    "completed_at": "2026-12-03T19:47:42.322481+00:00"
+    "fingerprint": "e96c0e8da7f6c12ec34c221e86fabe24ee0288a6b011da973d7126ef204a9e39",
+    "compiled_source": "15cb781a7b2ffb317f95ea235c656ded9456141e",
+    "run_url": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/47155717746",
+    "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.2-SUSFS-v2.4.0-audit-r8",
+    "package": "APTKernel_lmi_HyperOS_CIP137_FinaSU-v1.8.2_SUSFS-v2.4.0_audit-r8_AnyKernel3.zip",
+    "sha256": "429a106ad8467cfafcf0f187aa7003ebea9c41422ce134e79159079a174276ae",
+    "device_tested": true,
+    "completed_at": "2026-12-03T17:02:37Z"
+  },
+  "build_revision": "audit-r8",
+  "release_baseline": {
+    "compiled_source": "15cb781a7b2ffb317f95ea235c656ded9456141e",
+    "run_url": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/actions/runs/47155717746",
+    "kernel_release": "4.19.325-cip137-APT-lmi-FinaSU-v1.8.2-SUSFS-v2.4.0-audit-r8",
+    "package": "APTKernel_lmi_HyperOS_CIP137_FinaSU-v1.8.2_SUSFS-v2.4.0_audit-r8_AnyKernel3.zip",
+    "sha256": "429a106ad8467cfafcf0f187aa7003ebea9c41422ce134e79159079a174276ae",
+    "device_tested": true,
+    "completed_at": "2026-12-03T17:02:37Z",
+    "release_tag": "lmi-hyperos-cip137-finasu-v1.8.2-susfs-v2.4.0-audit-r8-20261204",
+    "release_url": "https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/releases/tag/lmi-hyperos-cip137-finasu-v1.8.2-susfs-v2.4.0-audit-r8-20261204",
+    "kernel_upstream": "cc6eef7535ac7d0ffeeb1f6927d7d11bfde3cedc",
+    "finasu": {
+      "apk": {
+        "sha256": "cc3207f4f56f7e69e16a5746bf495180db9ff2864e4f298017d1bc1109437d93",
+        "url": "https://github.com/LyraVoid/FinaSU/releases/download/v1.8.2/FinaSU_v1.8.2_33244-release.apk"
+      },
+      "commit": "0383600a527a0b37c07d64de2bc0419172d5b576",
+      "tag": "v1.8.2"
+    },
+    "test_rom": "OS4.0.1.0.XJKCNXM",
+    "test_model": "Redmi K30 Pro Zoom"
   }
 }

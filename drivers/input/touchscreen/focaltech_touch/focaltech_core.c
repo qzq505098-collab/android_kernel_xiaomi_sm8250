@@ -95,6 +95,12 @@ extern int fts_charger_mode_set(struct i2c_client *client, bool on);
 * Static function prototypes
 *****************************************************************************/
 #define EVENT_INPUT 0x1
+enum fts_frame_type {
+	FTS_FRAME_TOUCH,
+	FTS_FRAME_GESTURE,
+	FTS_FRAME_FOD_ACTIVE,
+};
+
 extern void lpm_disable_for_dev(bool on, char event_dev);
 extern void touch_irq_boost(void);
 
@@ -608,7 +614,6 @@ static void fts_release_all_finger(void)
 static int fts_input_report_b(struct fts_ts_data *data)
 {
 	int i = 0;
-	int uppoint = 0;
 	int touchs = 0;
 	bool va_reported = false;
 	u32 max_touch_num = data->pdata->max_touch_number;
@@ -629,9 +634,6 @@ static int fts_input_report_b(struct fts_ts_data *data)
 
 		if (EVENT_DOWN(events[i].flag)) {
 			input_mt_report_slot_state(data->input_dev, MT_TOOL_FINGER, true);
-			if (events[i].area <= 0) {
-				events[i].area = 0x09;
-			}
 			if (!data->fod_finger_skip && fod_overlap_aera == 100)
 				input_report_key(data->input_dev, BTN_INFO, 1);
 			input_report_abs(data->input_dev, ABS_MT_POSITION_X, events[i].x);
@@ -655,7 +657,6 @@ static int fts_input_report_b(struct fts_ts_data *data)
 				data->point_id_changed = false;
 			}
 		} else {
-			uppoint++;
 			input_mt_report_slot_state(data->input_dev,
 						MT_TOOL_FINGER, false);
 			data->touchs &= ~BIT(events[i].id);
@@ -695,20 +696,21 @@ static int fts_read_and_report_foddata(struct fts_ts_data *data)
 {
 	u8 buf[10] = { 0 };
 	int ret;
-	int x, y, z;
+	int x, y;
+	int frame = FTS_FRAME_GESTURE;
 
 	buf[0] = FTS_REG_FOD_OUTPUT_ADDRESS;
 	ret = fts_i2c_read(data->client, buf, 1, buf + 1, 9);
-	x = (buf[5] << 8) | buf[6];
-	y = (buf[7] << 8) | buf[8];
-	z = buf[4];
-	XIAOMI_TP_DEBUG("FTS:read fod data: 0x%x    0x%x    0x%x    overlap_area=0x%x\
-			0x%x    0x%x    0x%x    0x%x    0x%x    anxis_x: %d anxis_y: %d\n",
-			buf[1], buf[2], buf[3], buf[4], buf[5], buf[6], buf[7], buf[8], buf[9], x, y);
 	if (ret < 0) {
 		FTS_ERROR("read fod failed, ret:%d", ret);
 		return ret;
-	} else {
+	}
+	x = (buf[5] << 8) | buf[6];
+	y = (buf[7] << 8) | buf[8];
+	XIAOMI_TP_DEBUG("FTS:read fod data: 0x%x    0x%x    0x%x    overlap_area=0x%x\
+			0x%x    0x%x    0x%x    0x%x    0x%x    anxis_x: %d anxis_y: %d\n",
+			buf[1], buf[2], buf[3], buf[4], buf[5], buf[6], buf[7], buf[8], buf[9], x, y);
+	{
 		/*
 		 * buf[1]: point id
 		 * buf[2]:event type， 0x24 is doubletap, 0x25 is single tap, 0x26 is fod pointer event
@@ -750,7 +752,7 @@ static int fts_read_and_report_foddata(struct fts_ts_data *data)
 					if (irq_num == 1)
 						FTS_INFO("Panel off and fod status : %d, don't report touch down event\n", data->fod_status);
 					mutex_unlock(&data->report_mutex);
-					return 0;
+					return FTS_FRAME_GESTURE;
 				}
 				if (!data->suspended) {
 					if (irq_num == 1)
@@ -770,6 +772,7 @@ static int fts_read_and_report_foddata(struct fts_ts_data *data)
 					input_report_abs(data->input_dev, ABS_MT_WIDTH_MAJOR, fod_overlap_aera);
 					input_report_abs(data->input_dev, ABS_MT_WIDTH_MINOR, fod_overlap_aera);
 					input_sync(data->input_dev);
+					frame = FTS_FRAME_FOD_ACTIVE;
 					if (irq_num == 1)
 						FTS_INFO("Report_0x152 suspend DOWN report_area %d sucess for miui", fod_overlap_aera);
 				}
@@ -801,13 +804,9 @@ static int fts_read_and_report_foddata(struct fts_ts_data *data)
 			break;
 		default:
 			fod_overlap_aera = 0;
-			if (data->suspended)
-				return 0;
-			else
-				return -EINVAL;
-			break;
+			return data->suspended ? FTS_FRAME_GESTURE : -EINVAL;
 		}
-		return 0;
+		return frame;
 	}
 }
 #endif
@@ -829,23 +828,27 @@ static int fts_read_touchdata(struct fts_ts_data *data)
 	int max_touch_num = data->pdata->max_touch_number;
 	u8 *buf = data->point_buf;
 	struct i2c_client *client = data->client;
-	u8 reg_value;
+	u8 addr = 0;
 
 #if FTS_GESTURE_EN
 #ifdef CONFIG_TOUCHSCREEN_FTS_FOD
-	if (fts_read_and_report_foddata(data) == 0) {
+	int frame;
+	u8 reg_value;
+
+	frame = fts_read_and_report_foddata(data);
+	if (frame >= 0) {
 		if (irq_num == 1)
 			FTS_INFO("succuss to get fod data in irq handler");
-		ret = fts_i2c_read_reg(fts_data->client, FTS_REG_INT_ACK, &reg_value);
+		ret = fts_i2c_read_reg(client, FTS_REG_INT_ACK, &reg_value);
 		if (ret < 0)
 			FTS_ERROR("read int ack error");
 		else
-			return 1;
+			return frame;
 	}
 #else
 	if (0 == fts_gesture_readdata(data)) {
 		FTS_INFO("succuss to get gesture data in irq handler");
-		return 1;
+		return FTS_FRAME_GESTURE;
 	}
 #endif
 #endif
@@ -861,10 +864,8 @@ static int fts_read_touchdata(struct fts_ts_data *data)
 	data->point_num = 0;
 	data->touch_point = 0;
 
-	memset(buf, 0xFF, data->pnt_buf_size);
-	buf[0] = 0x00;
-
-	ret = fts_i2c_read(data->client, buf, 1, buf, data->pnt_buf_size);
+	/* A completed I2C read replaces the entire frame. */
+	ret = fts_i2c_read(client, &addr, 1, buf, data->pnt_buf_size);
 	if (ret < 0) {
 		FTS_ERROR("read touchdata failed, ret:%d", ret);
 		return ret;
@@ -902,7 +903,7 @@ static int fts_read_touchdata(struct fts_ts_data *data)
 		events[i].x = ((buf[FTS_TOUCH_X_H_POS + base] & 0x0F) << 8) + (buf[FTS_TOUCH_X_L_POS + base] & 0xFF);
 		events[i].y = ((buf[FTS_TOUCH_Y_H_POS + base] & 0x0F) << 8) + (buf[FTS_TOUCH_Y_L_POS + base] & 0xFF);
 		events[i].flag = buf[FTS_TOUCH_EVENT_POS + base] >> 6;
-		events[i].id = buf[FTS_TOUCH_ID_POS + base] >> 4;
+		events[i].id = pointid;
 		events[i].area = buf[FTS_TOUCH_AREA_POS + base] >> 4;
 		events[i].p = buf[FTS_TOUCH_PRE_POS + base];
 
@@ -916,7 +917,7 @@ static int fts_read_touchdata(struct fts_ts_data *data)
 		return -EIO;
 	}
 
-	return 0;
+	return FTS_FRAME_TOUCH;
 }
 
 /*****************************************************************************
@@ -951,10 +952,6 @@ static irqreturn_t fts_ts_interrupt(int irq, void *data)
 	}
 	touch_irq_boost();
 
-#if FTS_ESDCHECK_EN
-	fts_esdcheck_set_intr(1);
-#endif
-
 	if (ts_data->dev_pm_suspend) {
 		ret = wait_for_completion_timeout(&ts_data->dev_pm_suspend_completion, msecs_to_jiffies(700));
 		if (!ret) {
@@ -963,12 +960,18 @@ static irqreturn_t fts_ts_interrupt(int irq, void *data)
 		}
 	}
 
+#if FTS_ESDCHECK_EN
+	fts_esdcheck_set_intr(1);
+#endif
 	lpm_disable_for_dev(true, EVENT_INPUT);
 	ret = fts_read_touchdata(ts_data);
-	if (ret == 0) {
+	if (ret == FTS_FRAME_TOUCH) {
 		mutex_lock(&ts_data->report_mutex);
 		fts_report_event(ts_data);
 		mutex_unlock(&ts_data->report_mutex);
+	} else if (ret != FTS_FRAME_FOD_ACTIVE) {
+		/* Errors and one-shot gestures do not leave a touch vote behind. */
+		lpm_disable_for_dev(false, EVENT_INPUT);
 	}
 #if FTS_ESDCHECK_EN
 	fts_esdcheck_set_intr(0);

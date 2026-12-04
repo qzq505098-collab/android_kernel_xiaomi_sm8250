@@ -593,7 +593,7 @@ int kgsl_devfreq_get_dev_status(struct device *dev,
 	struct kgsl_device *device = dev_get_drvdata(dev);
 	struct kgsl_pwrctrl *pwrctrl;
 	struct kgsl_pwrscale *pwrscale;
-	ktime_t tmp1, tmp2;
+	ktime_t sample_end;
 
 	if (device == NULL)
 		return -ENODEV;
@@ -605,7 +605,6 @@ int kgsl_devfreq_get_dev_status(struct device *dev,
 
 	mutex_lock(&device->mutex);
 
-	tmp1 = ktime_get();
 	/*
 	 * If the GPU clock is on grab the latest power counter
 	 * values.  Otherwise the most recent ACTIVE values will
@@ -613,9 +612,10 @@ int kgsl_devfreq_get_dev_status(struct device *dev,
 	 */
 	kgsl_pwrscale_update_stats(device);
 
-	tmp2 = ktime_get();
-	stat->total_time = ktime_us_delta(tmp2, pwrscale->time);
-	pwrscale->time = tmp1;
+	/* End this sample and begin the next at the same timestamp. */
+	sample_end = ktime_get();
+	stat->total_time = ktime_us_delta(sample_end, pwrscale->time);
+	pwrscale->time = sample_end;
 
 	stat->busy_time = pwrscale->accum_stats.busy_time;
 

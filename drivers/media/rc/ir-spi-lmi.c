@@ -19,6 +19,7 @@ struct lmi_ir {
 	struct mutex lock;
 	struct kref refs;
 	u8 *buffer;
+	size_t capacity;
 	u32 length;
 	unsigned int users;
 };
@@ -54,8 +55,12 @@ static int lmi_ir_release(struct inode *inode, struct file *file)
 	struct lmi_ir *ir = file->private_data;
 
 	mutex_lock(&ir->lock);
-	if (!--ir->users)
+	if (!--ir->users) {
 		ir->length = 0;
+		kfree(ir->buffer);
+		ir->buffer = NULL;
+		ir->capacity = 0;
+	}
 	mutex_unlock(&ir->lock);
 	kref_put(&ir->refs, lmi_ir_free);
 	return 0;
@@ -114,6 +119,19 @@ static ssize_t lmi_ir_write(struct file *file, const char __user *buf,
 		ret = -EINVAL;
 		goto out;
 	}
+	if (count > ir->capacity) {
+		u8 *buffer;
+
+		/* SPI needs DMA-capable storage. Each write replaces its contents. */
+		buffer = kmalloc(count, GFP_KERNEL);
+		if (!buffer) {
+			ret = -ENOMEM;
+			goto out;
+		}
+		kfree(ir->buffer);
+		ir->buffer = buffer;
+		ir->capacity = count;
+	}
 	if (copy_from_user(ir->buffer, buf, count)) {
 		ret = -EFAULT;
 		goto out;
@@ -146,11 +164,6 @@ static int lmi_ir_probe(struct spi_device *spi)
 	ir = kzalloc(sizeof(*ir), GFP_KERNEL);
 	if (!ir)
 		return -ENOMEM;
-	ir->buffer = kmalloc(IR_SPI_LMI_MAX_BYTES, GFP_KERNEL);
-	if (!ir->buffer) {
-		kfree(ir);
-		return -ENOMEM;
-	}
 	mutex_init(&ir->lock);
 	kref_init(&ir->refs);
 	ir->spi = spi;

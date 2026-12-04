@@ -23,7 +23,7 @@ STATE = Path(".github/lmi-upstream.json")
 FINASU = "LyraVoid/FinaSU"
 OWNED = [".github", "build_kernel.sh", "README.md", "ROM401-README.md",
          "ROM401-CHANGELOG.md", "AUTOMATION.md", "LMI-COMPAT-AUDIT.md", "rom401-kernel-manifest.json", "latest-upstream-manifest.json",
-         "scripts/ci", "scripts/dtc", "scripts/fix-lmi-installer.py", "arch/arm64/configs/lmi_defconfig"]
+         "scripts/ci", "scripts/audit", "scripts/dtc", "scripts/fix-lmi-installer.py", "arch/arm64/configs/lmi_defconfig"]
 
 
 def api(path, *, method="GET", data=None, missing=False):
@@ -84,6 +84,13 @@ def files_owned():
     return [*OWNED, *[p.as_posix() for p in Path("scripts").glob("*.patch")]]
 
 
+def build_revision(state):
+    label = state.get("build_revision", "upstream-r3")
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", label):
+        raise ValueError("Invalid lmi build revision")
+    return label
+
+
 def fingerprint(state, kernel_sha, finasu):
     code = {}
     for item in files_owned():
@@ -93,7 +100,8 @@ def fingerprint(state, kernel_sha, finasu):
             if file.is_file() and file != STATE and "__pycache__" not in file.parts and file.suffix != ".pyc":
                 code[file.as_posix()] = hashlib.sha256(file.read_bytes()).hexdigest()
     return hashlib.sha256(compact({"kernel": kernel_sha, "finasu": finasu,
-        "template": state["template"], "toolchain": state["toolchain"], "integration": code}).encode()).hexdigest()
+        "template": state["template"], "toolchain": state["toolchain"],
+        "build_revision": build_revision(state), "integration": code}).encode()).hexdigest()
 
 
 def resolve(state):
@@ -120,7 +128,7 @@ def resolve(state):
         "url": f"https://github.com/{FINASU}/releases/download/{tag}/{name}",
         "sha256": apks[0]["digest"][7:]}}
     return {"kernel_sha": tip, "kernel_branch": branch, "finasu": finasu,
-            "fingerprint": fingerprint(state, tip, finasu)}
+            "build_revision": build_revision(state), "fingerprint": fingerprint(state, tip, finasu)}
 
 
 def discover():
@@ -213,6 +221,7 @@ def prepare():
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as file:
         for key, value in {"FINASU_TAG": plan["finasu"]["tag"], "FINASU_COMMIT": plan["finasu"]["commit"],
             "FINASU_CERT_SIZE": f"0x{len(signer):04x}", "FINASU_CERT_SHA256": hashlib.sha256(signer).hexdigest(),
+            "FINASU_BUILD_REVISION": plan["build_revision"],
             "FINASU_ANYKERNEL_ARCHIVE": str(template), "COMPILED_SOURCE": compiled_source}.items():
             file.write(f"{key}={value}\n")
 
@@ -220,7 +229,7 @@ def prepare():
 def finalize():
     plan = plan_from_env()
     release = Path("out_miui/include/config/kernel.release").read_text().strip()
-    expected = f"-APT-lmi-FinaSU-{plan['finasu']['tag']}-SUSFS-v2.4.0-upstream-r3"
+    expected = f"-APT-lmi-FinaSU-{plan['finasu']['tag']}-SUSFS-v2.4.0-{plan['build_revision']}"
     if not re.fullmatch(r"4\.19\.\d+-cip\d+" + re.escape(expected), release) or len(release) > 64:
         raise ValueError("Unexpected kernel release: " + release)
     config = Path("out_miui/.config").read_text()

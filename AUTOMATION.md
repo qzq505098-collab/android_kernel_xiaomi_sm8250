@@ -2,6 +2,8 @@
 
 唯一维护分支为 `rom/hyperos-4.0.1.0-cip137-finasu`，也是默认分支。工作流入口为 `.github/workflows/lmi-finasu.yml`。
 
+自动同步从实机验证的 [audit-r8 Release](https://github.com/qzq505098-collab/android_kernel_xiaomi_sm8250/releases/tag/lmi-hyperos-cip137-finasu-v1.8.2-susfs-v2.4.0-audit-r8-20261204) 源码继续。维护记录的 `release_baseline` 固定刷机包、对应源码、上游提交和实机验证结果。`last_success` 随后续通过检查的自动构建推进。
+
 - 每 6 小时检查一次，UTC 00:17 / 06:17 / 12:17 / 18:17，即北京时间 08:17 / 14:17 / 20:17 / 次日 02:17。GitHub 调度可能延迟。
 - 监控 AstideLabs 内核默认分支，以及带官方管理器 APK 的 FinaSU 最新正式版。没有变化时跳过编译；手动运行可选择 `rebuild`。
 - 当前源码实际基线为最新上游 `cc6eef7535ac7d0ffeeb1f6927d7d11bfde3cedc`，该上游提交是维护分支的祖先。后续默认分支更新通过三方补丁合入当前 lmi 适配；不再使用旧 ROM 树跳过历史差异的策略。
