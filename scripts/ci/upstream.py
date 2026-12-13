@@ -161,7 +161,7 @@ def port_kernel(plan):
         # This hardware import overlaps the ROM port. Keep the validated boot
         # trees and resolve overlapping vendor changes in favor of lmi.
         result = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only",
-                                 "--merge-base=" + previous, "-Xours", "HEAD", tip],
+                                 "--merge-base=" + previous, "HEAD", tip],
                                 capture_output=True, text=True)
         if result.returncode not in (0, 1):
             raise RuntimeError(result.stderr)
@@ -174,11 +174,7 @@ def port_kernel(plan):
             print("Retaining lmi version of", path)
         git("read-tree", "--reset", "-u", revision(tree))
         protected = [*files_owned(), "arch/arm64/boot/dts/vendor/qcom", "arch/arm64/boot/Makefile",
-                     "arch/arm64/Makefile",
-                     # Both lines already carry the idle callback and different
-                     # DRM master filters. Combining their hunks duplicates code.
-                     "techpack/display/msm/sde/sde_crtc.c",
-                     "drivers/gpu/drm/drm_ioctl.c", *conflicts]
+                     "arch/arm64/Makefile", *conflicts]
         for path in protected:
             if git("ls-tree", "HEAD", "--", path) or git("ls-files", "--", path):
                 git("restore", "--staged", "--worktree", "--source=HEAD", "--", path)
