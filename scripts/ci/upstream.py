@@ -174,7 +174,11 @@ def port_kernel(plan):
             print("Retaining lmi version of", path)
         git("read-tree", "--reset", "-u", revision(tree))
         protected = [*files_owned(), "arch/arm64/boot/dts/vendor/qcom", "arch/arm64/boot/Makefile",
-                     "arch/arm64/Makefile", *conflicts]
+                     "arch/arm64/Makefile",
+                     # Both lines already carry the idle callback and different
+                     # DRM master filters. Combining their hunks duplicates code.
+                     "techpack/display/msm/sde/sde_crtc.c",
+                     "drivers/gpu/drm/drm_ioctl.c", *conflicts]
         for path in protected:
             if git("ls-tree", "HEAD", "--", path) or git("ls-files", "--", path):
                 git("restore", "--staged", "--worktree", "--source=HEAD", "--", path)
