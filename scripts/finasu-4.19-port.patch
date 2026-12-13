@@ -237,7 +237,7 @@ index 423ce8a..48548e1 100644
  #include <linux/task_work.h>
  #include <linux/version.h>
  #ifdef CONFIG_KSU_SUSFS
-@@ -62,23 +63,43 @@ static void ksu_defer_track_throne(void)
+@@ -62,29 +63,50 @@ static void ksu_defer_track_throne(void)
      track_throne(false);
  }
  
@@ -258,6 +258,11 @@ index 423ce8a..48548e1 100644
      return 0;
  }
  
+ static void ksu_free_mark(struct fsnotify_mark *mark)
+ {
+     kfree(mark);
+ }
+ 
 +#ifdef CONFIG_KSU_LEGACY_419
 +static int ksu_handle_event(struct fsnotify_group *group, struct inode *inode,
 +                            u32 mask, const void *data, int data_type,
@@ -270,6 +275,7 @@ index 423ce8a..48548e1 100644
 +}
 +
 +static const struct fsnotify_ops ksu_ops = {
++    .free_mark = ksu_free_mark,
 +    .handle_event = ksu_handle_event,
 +};
 +#else
@@ -283,6 +289,7 @@ index 423ce8a..48548e1 100644
 +
  static const struct fsnotify_ops ksu_ops = {
      .handle_inode_event = ksu_handle_inode_event,
+     .free_mark = ksu_free_mark,
  };
 +#endif
  

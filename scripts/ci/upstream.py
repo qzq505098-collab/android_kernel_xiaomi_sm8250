@@ -155,11 +155,34 @@ def port_kernel(plan):
     url = "https://github.com/" + state["kernel_upstream"]["repository"] + ".git"
     for sha in (plan["kernel_previous"], plan["kernel_sha"]):
         git("fetch", "--no-tags", "--depth=1", url, revision(sha))
-    exclusions = [":(exclude)" + path for path in files_owned()]
-    patch = git("diff", "--binary", "--full-index", plan["kernel_previous"], plan["kernel_sha"], "--", ".", *exclusions)
-    if patch:
-        # Three-way application preserves ROM-specific changes; conflicts stop promotion.
-        subprocess.run(["git", "apply", "--3way", "--index", "--whitespace=nowarn", "-"], input=patch, check=True)
+    previous, tip = plan["kernel_previous"], plan["kernel_sha"]
+    if (previous, tip) == ("cc6eef7535ac7d0ffeeb1f6927d7d11bfde3cedc",
+                           "4e1230f38b8379ca08cc70d2ac04b56d1dd50970"):
+        # This hardware import overlaps the ROM port. Keep the validated boot
+        # trees and resolve overlapping vendor changes in favor of lmi.
+        result = subprocess.run(["git", "merge-tree", "--write-tree", "--name-only",
+                                 "--merge-base=" + previous, "-Xours", "HEAD", tip],
+                                capture_output=True, text=True)
+        if result.returncode not in (0, 1):
+            raise RuntimeError(result.stderr)
+        tree, *conflicts = result.stdout.split("\n\n", 1)[0].strip().splitlines()
+        if result.returncode and not conflicts:
+            raise RuntimeError("Could not identify conflicting vendor files")
+        for path in conflicts:
+            if not path.startswith(("techpack/", "arch/arm64/", "drivers/", "include/linux/platform_data/")):
+                raise RuntimeError("Unexpected import conflict: " + path)
+            print("Retaining lmi version of", path)
+        git("read-tree", "--reset", "-u", revision(tree))
+        protected = [*files_owned(), "arch/arm64/boot/dts/vendor/qcom", "arch/arm64/boot/Makefile",
+                     "arch/arm64/Makefile", *conflicts]
+        for path in protected:
+            if git("ls-tree", "HEAD", "--", path) or git("ls-files", "--", path):
+                git("restore", "--staged", "--worktree", "--source=HEAD", "--", path)
+    else:
+        exclusions = [":(exclude)" + path for path in files_owned()]
+        patch = git("diff", "--binary", "--full-index", previous, tip, "--", ".", *exclusions)
+        if patch:
+            subprocess.run(["git", "apply", "--3way", "--index", "--whitespace=nowarn", "-"], input=patch, check=True)
     for path in ("arch/arm64/configs/lmi_defconfig", "include/linux/susfs.h", "kernel/seccomp.c"):
         if not Path(path).is_file():
             raise RuntimeError("Upstream removed a required lmi integration file: " + path)
