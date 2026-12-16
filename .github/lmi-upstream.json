@@ -10,11 +10,11 @@
   },
   "finasu": {
     "apk": {
-      "sha256": "2444a04383108b31b7dfbdb799eca3b62f1a3d3ef210c545c6f976527ef37afb",
-      "url": "https://github.com/LyraVoid/FinaSU/releases/download/v2.0.5/FinaSU_v2.0.5_33430-release.apk"
+      "sha256": "7bdb0440d9b8cb01b915adc225c6eee0cf3f6d14545f090ac804bd2b4a2c8dad",
+      "url": "https://github.com/LyraVoid/FinaSU/releases/download/v2.0.6/FinaSU_v2.0.6_33434-release.apk"
     },
-    "commit": "e8e7fd493ffdc6d4e6823031458e7d1aaca41acb",
-    "tag": "v2.0.5"
+    "commit": "2021267c6a532ebe46354cfeb6211baf15919d13",
+    "tag": "v2.0.6"
   },
   "template": {
     "url": "https://github.com/AstideLabs/android_kernel_xiaomi_sm8250/releases/download/v20260821-a8adb967/APTKernel_MIUI_lmi_NoKernelSU_20260821_101027_anykernel3_a8adb967.zip",
