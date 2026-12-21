@@ -1612,6 +1612,46 @@ diff --git a/fs/statfs.c b/fs/statfs.c
  	if (!error)
  		buf->f_flags = calculate_f_flags(path->mnt);
  	return error;
+diff --git a/fs/super.c b/fs/super.c
+--- a/fs/super.c
++++ b/fs/super.c
+@@ -37,6 +37,9 @@
+ #include <linux/lockdep.h>
+ #include <linux/user_namespace.h>
+ #include <linux/fs_context.h>
++#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
++#include <linux/susfs_def.h>
++#endif
+ #include "internal.h"
+ 
+ static int thaw_super_locked(struct super_block *sb);
+@@ -1111,9 +1114,26 @@
+  * Return: 0 on success, -EMFILE if there are no anonymous bdevs left
+  * or -ENOMEM if memory allocation failed.
+  */
++#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
++extern bool susfs_is_current_ksu_domain(void);
++extern struct static_key_true susfs_is_sdcard_android_data_not_decrypted;
++#endif
+ int get_anon_bdev(dev_t *p)
+ {
+ 	int dev;
++#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
++	if (static_branch_unlikely(&susfs_is_sdcard_android_data_not_decrypted) &&
++	    susfs_is_current_ksu_domain()) {
++		dev = ida_alloc_range(&unnamed_dev_ida, DEFAULT_KSU_MNT_MINOR_DEV,
++				      (1 << MINORBITS) - 1, GFP_ATOMIC);
++		if (dev == -ENOSPC)
++			dev = -EMFILE;
++		if (dev < 0)
++			return dev;
++		*p = MKDEV(0, dev);
++		return 0;
++	}
++#endif
+ 
+ 	/*
+ 	 * Many userspace utilities consider an FSID of 0 invalid.
 diff --git a/kernel/kallsyms.c b/kernel/kallsyms.c
 --- a/kernel/kallsyms.c
 +++ b/kernel/kallsyms.c
@@ -1759,3 +1799,26 @@ diff --git a/security/selinux/avc.c b/security/selinux/avc.c
  	BUG_ON(!tclass || tclass >= ARRAY_SIZE(secclass_map));
  	audit_log_format(ab, " tclass=%s", secclass_map[tclass-1].name);
  }
+diff --git a/include/linux/susfs.h b/include/linux/susfs.h
+--- a/include/linux/susfs.h
++++ b/include/linux/susfs.h
+@@ -70,7 +70,7 @@
+ #define KSTAT_SPOOF_ATIME_TV_NSEC (1 << 5)
+ #define KSTAT_SPOOF_MTIME_TV_SEC (1 << 6)
+ #define KSTAT_SPOOF_MTIME_TV_NSEC (1 << 7)
+-#define KSTAT_SPOOF_CTIME_TV_SEC (1 < 8)
++#define KSTAT_SPOOF_CTIME_TV_SEC (1 << 8)
+ #define KSTAT_SPOOF_CTIME_TV_NSEC (1 << 9)
+ #define KSTAT_SPOOF_BLOCKS (1 << 10)
+ #define KSTAT_SPOOF_BLKSIZE (1 << 11)
+diff --git a/include/linux/susfs_def.h b/include/linux/susfs_def.h
+--- a/include/linux/susfs_def.h
++++ b/include/linux/susfs_def.h
+@@ -59,6 +59,7 @@
+ #define TRY_UMOUNT_DETACH 1 /* used by susfs_try_umount() */
+ 
+ #define DEFAULT_KSU_MNT_ID 2000000000 /* used for mounts created or single cloned by ksu process */
++#define DEFAULT_KSU_MNT_MINOR_DEV (1 << 12)
+ #define DEFAULT_KSU_MNT_GROUP_ID 200000 /* used by mount->mnt_group_id */
+ 
+ #ifndef FUSE_SUPER_MAGIC

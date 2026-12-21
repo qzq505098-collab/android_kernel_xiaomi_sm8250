@@ -146,6 +146,7 @@ fs/proc/cmdline.o susfs_spoof_cmdline_or_bootconfig
 fs/proc/fd.o susfs_sus_kstat_spoof_proc_fd_seq_show
 fs/proc/task_mmu.o susfs_sus_kstat_spoof_show_map_vma
 fs/statfs.o susfs_sus_kstat_spoof_vfs_statfs
+fs/super.o susfs_is_current_ksu_domain
 kernel/sys.o susfs_spoof_uname
 FEATURES
 } | tee dist/susfs-feature-verification.txt
