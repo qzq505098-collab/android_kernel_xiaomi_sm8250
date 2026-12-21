@@ -4,6 +4,11 @@ set -euo pipefail
 [[ ${1:-lmi} == lmi ]]
 export ARCH=arm64 SUBARCH=arm64 PATH="$HOME/zyc-clang/bin:$PATH"
 opts=(-j"$(nproc)" O="$PWD/out" ARCH=arm64 SUBARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache clang" HOSTCC="ccache clang" CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-)
+# Certificate extracted from LyraVoid/FinaSU v2.1.1 release APK
+# (SHA256 1a0df85ebddd94c90f4d610975e502913244cb980d0d2eb7d25c27282db29e96).
+# Match muling0721/GKI_FinaSU f46d638e via Kbuild variables.
+manager_hash=2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458
+opts+=(KSU_EXPECTED_SIZE2=0x02cc KSU_EXPECTED_HASH2="$manager_hash" KSU_SECOND_SIGNATURE_RELEASE=1)
 build() { make "${opts[@]}" "$@"; }
 fetch() {
   curl -fLsS --retry 4 "$1" -o "$2"
@@ -26,7 +31,7 @@ sed -i 's/\*data, \*fallback_type;/\*data, \*fallback_type __maybe_unused;/' dri
 v=arch/arm64/configs/vendor
 mkdir -p out dist
 scripts/kconfig/merge_config.sh -m -O out "$v/kona-perf_defconfig" "$v/xiaomi/sm8250-common.config" "$v/xiaomi/lmi.config"
-scripts/config --file out/.config -e KSU -e KSU_HOOK_TRACEPOINT -e KSU_LEGACY_419 -e THREAD_INFO_IN_TASK -e KSU_SUSFS -d KSU_SUSFS_PRIORITY_UID_FILTER -e KPROBES -e KALLSYMS_ALL -e EXT4_FS -e FTRACE -e FTRACE_SYSCALLS -e HEADERS_INSTALL -e OVERLAY_FS
+scripts/config --file out/.config -e KSU -e KSU_LEGACY_419 -e THREAD_INFO_IN_TASK -e KSU_SUSFS -d KSU_SUSFS_PRIORITY_UID_FILTER -e KPROBES -e KALLSYMS_ALL -e EXT4_FS -e FTRACE -e FTRACE_SYSCALLS -e HEADERS_INSTALL -e OVERLAY_FS
 # AstideLabs lmi MIUI panel and ROM configuration.
 DTS_SOURCE=arch/arm64/boot/dts/vendor/qcom
 grep -q 'SUSFS_VERSION "v2.4.0"' include/linux/susfs.h
@@ -72,8 +77,17 @@ scripts/config --file out/.config \
             -e BINDER_PRIO \
             -d REKERNEL \
             -d REKERNEL_NETWORK
+test -s FinaSU/kernel/extension/susfs.c
+if bash FinaSU/kernel/tools/check_susfs_inline.sh .; then
+  hook=KSU_HOOK_SUSFS_INLINE
+  scripts/config --file out/.config -d KSU_HOOK_TRACEPOINT -e "$hook"
+else
+  hook=KSU_HOOK_TRACEPOINT
+  scripts/config --file out/.config -d KSU_HOOK_SUSFS_INLINE -e "$hook"
+fi
+echo "Selected backend: $hook"
 build olddefconfig
-for k in MACH_XIAOMI_LMI XIAOMI_MIUI KSU_SUSFS KSU KSU_LEGACY_419 KSU_HOOK_TRACEPOINT; do grep -x "CONFIG_$k=y" out/.config; done
+for k in MACH_XIAOMI_LMI XIAOMI_MIUI KSU_SUSFS KSU KSU_LEGACY_419 "$hook"; do grep -x "CONFIG_$k=y" out/.config; done
 build headers_install
 build security/selinux/ fs/namespace.o
 build -k KSU_REQUIRE_PREINIT=1 drivers/kernelsu/ fs/susfs.o drivers/input/input.o kernel/reboot.o
@@ -81,6 +95,7 @@ build -k KSU_REQUIRE_PREINIT=1
 grep -Eq " [tT] kernelsu_init$" out/System.map
 grep -Eq " [tT] susfs_init$" out/System.map
 boot=out/arch/arm64/boot
+grep -aFq "$manager_hash" "$boot/Image"
 find "$boot/dts" -name '*.dtb' -print0 | sort -z | xargs -0 -r cat > "$boot/dtb"
 fetch https://github.com/AstideLabs/android_kernel_xiaomi_sm8250/releases/download/v20260821-a8adb967/APTKernel_MIUI_lmi_NoKernelSU_20260821_101027_anykernel3_a8adb967.zip ak3.zip c0d4431f658018a97c4d64b93f7f7ca6797cdb516526deb61b4fdb76f204910a
 unzip -q ak3.zip -x 'kernels/*' -d ak3
@@ -94,7 +109,3 @@ zipname="APTKernel_MIUI_lmi_HyperOS_FinaSU-19ab34b1_SUSFS-2.4.0_$(git rev-parse 
 cp out/.config dist/kernel.config
 cp out/include/config/kernel.release dist/
 (cd dist && unzip -tq "$zipname" && sha256sum "$zipname" > SHA256SUMS)
-
-
-
-
