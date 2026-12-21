@@ -20,6 +20,9 @@ for p in scripts/finasu-4.19{,-port,-arm64-blocks,-seccomp-field,-seccomp-instal
   git -C FinaSU apply "$PWD/$p"
 done
 sh FinaSU/kernel/setup.sh --dir "$PWD/FinaSU"
+# These references are conditional on the panel and battery model.
+sed -i 's/^static void _sde_encoder_input_handler_unregister(/static void __maybe_unused _sde_encoder_input_handler_unregister(/' techpack/display/msm/sde/sde_encoder.c
+sed -i 's/\*data, \*fallback_type;/\*data, \*fallback_type __maybe_unused;/' drivers/power/supply/qcom/qpnp-fg-gen4.c
 v=arch/arm64/configs/vendor
 mkdir -p out dist
 scripts/kconfig/merge_config.sh -m -O out "$v/kona-perf_defconfig" "$v/xiaomi/sm8250-common.config" "$v/xiaomi/lmi.config"
@@ -44,5 +47,3 @@ zipname="APTKernel_AOSP_lmi_FinaSU-19ab34b1_$(git rev-parse --short HEAD)_AK3.zi
 cp out/.config dist/kernel.config
 cp out/include/config/kernel.release dist/
 (cd dist && unzip -tq "$zipname" && sha256sum "$zipname" > SHA256SUMS)
-
-
