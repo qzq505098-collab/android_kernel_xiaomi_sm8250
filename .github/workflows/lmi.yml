@@ -21,9 +21,21 @@ jobs:
           echo "c11341a58e15cebc4e25472291791ae6a5dceb3675c9dfde2cb035ad893b6ae0  $RUNNER_TEMP/clang.tar.gz" | sha256sum -c -
           mkdir -p "$HOME/zyc-clang"
           tar -xzf "$RUNNER_TEMP/clang.tar.gz" -C "$HOME/zyc-clang"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ccache
+          key: lmi-aptusitu-${{ github.run_id }}
+          restore-keys: lmi-aptusitu-
       - run: bash build_lmi.sh lmi
+      - uses: actions/cache/save@v4
+        if: always()
+        continue-on-error: true
+        with:
+          path: ~/.cache/ccache
+          key: lmi-aptusitu-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         with:
           name: lmi-AOSP-FinaSU-AK3
           path: dist/
           if-no-files-found: error
+

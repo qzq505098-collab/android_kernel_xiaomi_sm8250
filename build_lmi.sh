@@ -29,7 +29,8 @@ for k in MACH_XIAOMI_LMI KSU KSU_LEGACY_419 KSU_HOOK_TRACEPOINT; do grep -x "CON
 build headers_install
 build security/selinux/ fs/namespace.o
 build KSU_REQUIRE_PREINIT=1 drivers/kernelsu/
-build KSU_REQUIRE_PREINIT=1
+build -k KSU_REQUIRE_PREINIT=1
+grep -Eq " [tT] kernelsu_init$" out/System.map
 boot=out/arch/arm64/boot
 find "$boot/dts" -name '*.dtb' -print0 | sort -z | xargs -0 -r cat > "$boot/dtb"
 fetch https://github.com/AstideLabs/android_kernel_xiaomi_sm8250/releases/download/v20260821-a8adb967/APTKernel_AOSP_lmi_NoKernelSU_20260821_095834_anykernel3_a8adb967.zip ak3.zip cd7e02447fb532a768f12335b5523b7f9dae541a4c2fb8218fabd7f1408c9bf4
@@ -43,4 +44,5 @@ zipname="APTKernel_AOSP_lmi_FinaSU-19ab34b1_$(git rev-parse --short HEAD)_AK3.zi
 cp out/.config dist/kernel.config
 cp out/include/config/kernel.release dist/
 (cd dist && unzip -tq "$zipname" && sha256sum "$zipname" > SHA256SUMS)
+
 
