@@ -13,10 +13,10 @@ test ! -e FinaSU
 git clone --single-branch -b master https://github.com/LyraVoid/FinaSU.git FinaSU
 git -C FinaSU checkout --detach 19ab34b16668c09dc62a544b1d6f500712c61807
 test "$(git -C FinaSU rev-parse HEAD)" = 19ab34b16668c09dc62a544b1d6f500712c61807
-for p in scripts/lmi-4.19-{kernel-apis,susfs-kernel,seccomp-install}.patch; do
+for p in scripts/lmi-4.19-{kernel-apis,susfs-kernel,selinux-query,seccomp-install}.patch; do
   git apply --reverse --check "$p" 2>/dev/null || git apply "$p"
 done
-for p in scripts/finasu-4.19{,-port,-arm64-blocks,-susfs,-seccomp-field,-seccomp-install}.patch; do
+for p in scripts/finasu-4.19{,-port,-arm64-blocks,-susfs,-selinux-query,-seccomp-field,-seccomp-install}.patch; do
   git -C FinaSU apply "$PWD/$p"
 done
 sh FinaSU/kernel/setup.sh --dir "$PWD/FinaSU"
@@ -84,6 +84,7 @@ boot=out/arch/arm64/boot
 find "$boot/dts" -name '*.dtb' -print0 | sort -z | xargs -0 -r cat > "$boot/dtb"
 fetch https://github.com/AstideLabs/android_kernel_xiaomi_sm8250/releases/download/v20260821-a8adb967/APTKernel_MIUI_lmi_NoKernelSU_20260821_101027_anykernel3_a8adb967.zip ak3.zip c0d4431f658018a97c4d64b93f7f7ca6797cdb516526deb61b4fdb76f204910a
 unzip -q ak3.zip -x 'kernels/*' -d ak3
+python3 scripts/fix-lmi-installer.py ak3
 mkdir -p ak3/kernels/miui
 for f in Image dtb dtbo.img; do test -s "$boot/$f"; cp "$boot/$f" ak3/kernels/miui/; done
 sed -i 's/^kernel.string=.*/kernel.string=APTKernel lmi MIUI HyperOS FinaSU 19ab34b1 SUSFS 2.4.0/' ak3/anykernel.sh
@@ -93,5 +94,7 @@ zipname="APTKernel_MIUI_lmi_HyperOS_FinaSU-19ab34b1_SUSFS-2.4.0_$(git rev-parse 
 cp out/.config dist/kernel.config
 cp out/include/config/kernel.release dist/
 (cd dist && unzip -tq "$zipname" && sha256sum "$zipname" > SHA256SUMS)
+
+
 
 
