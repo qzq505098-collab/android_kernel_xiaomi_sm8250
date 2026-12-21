@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Adapted from AstideLabs/android_kernel_xiaomi_sm8250 v20260821-a8adb967 build_kernel.sh (lmi MIUI).
+set -euo pipefail
+[[ ${1:-lmi} == lmi ]]
+export ARCH=arm64 SUBARCH=arm64 PATH="$HOME/zyc-clang/bin:$PATH"
+opts=(-j"$(nproc)" O="$PWD/out" ARCH=arm64 SUBARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache clang" HOSTCC="ccache clang" CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-)
+build() { make "${opts[@]}" "$@"; }
+fetch() {
+  curl -fLsS --retry 4 "$1" -o "$2"
+  echo "$3  $2" | sha256sum -c -
+}
+test ! -e FinaSU
+git clone --single-branch -b master https://github.com/LyraVoid/FinaSU.git FinaSU
+git -C FinaSU checkout --detach 19ab34b16668c09dc62a544b1d6f500712c61807
+test "$(git -C FinaSU rev-parse HEAD)" = 19ab34b16668c09dc62a544b1d6f500712c61807
+for p in scripts/lmi-4.19-{kernel-apis,susfs-kernel,seccomp-install}.patch; do
+  git apply --reverse --check "$p" 2>/dev/null || git apply "$p"
+done
+for p in scripts/finasu-4.19{,-port,-arm64-blocks,-susfs,-seccomp-field,-seccomp-install}.patch; do
+  git -C FinaSU apply "$PWD/$p"
+done
+sh FinaSU/kernel/setup.sh --dir "$PWD/FinaSU"
+# These references are conditional on the panel and battery model.
+sed -i 's/^static void _sde_encoder_input_handler_unregister(/static void __maybe_unused _sde_encoder_input_handler_unregister(/' techpack/display/msm/sde/sde_encoder.c
+sed -i 's/\*data, \*fallback_type;/\*data, \*fallback_type __maybe_unused;/' drivers/power/supply/qcom/qpnp-fg-gen4.c
+v=arch/arm64/configs/vendor
+mkdir -p out dist
+scripts/kconfig/merge_config.sh -m -O out "$v/kona-perf_defconfig" "$v/xiaomi/sm8250-common.config" "$v/xiaomi/lmi.config"
+scripts/config --file out/.config -e KSU -e KSU_HOOK_TRACEPOINT -e KSU_LEGACY_419 -e THREAD_INFO_IN_TASK -e KSU_SUSFS -d KSU_SUSFS_PRIORITY_UID_FILTER -e KPROBES -e KALLSYMS_ALL -e EXT4_FS -e FTRACE -e FTRACE_SYSCALLS -e HEADERS_INSTALL -e OVERLAY_FS
+# AstideLabs lmi MIUI panel and ROM configuration.
+DTS_SOURCE=arch/arm64/boot/dts/vendor/qcom
+grep -q 'SUSFS_VERSION "v2.4.0"' include/linux/susfs.h
+grep -Fq 'obj-$(CONFIG_KSU_SUSFS) += susfs.o' fs/Makefile || printf '\nobj-$(CONFIG_KSU_SUSFS) += susfs.o\n' >> fs/Makefile
+sed -i 's/<155>/<1545>/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
+sed -i 's/<70>/<695>/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
+sed -i 's/\/\/ mi,mdss-dsi-pan-enable-smart-fps/mi,mdss-dsi-pan-enable-smart-fps/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
+sed -i 's/\/\/ mi,mdss-dsi-smart-fps-max_framerate/mi,mdss-dsi-smart-fps-max_framerate/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
+sed -i 's/\/\/ qcom,mdss-dsi-pan-enable-smart-fps/qcom,mdss-dsi-pan-enable-smart-fps/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
+sed -i 's/qcom,mdss-dsi-qsync-min-refresh-rate/\/\/qcom,mdss-dsi-qsync-min-refresh-rate/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
+sed -i 's/\/\/39 01 00 00 00 00 03 51 03 FF/39 01 00 00 00 00 03 51 03 FF/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
+sed -i 's/\/\/39 01 00 00 01 00 03 51 03 FF/39 01 00 00 01 00 03 51 03 FF/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
+scripts/config --file out/.config \
+            --set-str STATIC_USERMODEHELPER_PATH /system/bin/micd \
+            -e PERF_CRITICAL_RT_TASK \
+            -e SF_BINDER \
+            -e OVERLAY_FS \
+            -e MIGT \
+            -e MIGT_ENERGY_MODEL \
+            -e MIHW \
+            -e PACKAGE_RUNTIME_INFO \
+            -e BINDER_OPT \
+            -e KPERFEVENTS \
+            -e PERF_HUMANTASK \
+            -d LTO_CLANG \
+            -e LTO_NONE \
+            -d SHADOW_CALL_STACK \
+            -e XIAOMI_MIUI \
+            -d MI_MEMORY_SYSFS \
+            -e TASK_DELAY_ACCT \
+            -e MIUI_ZRAM_MEMORY_TRACKING \
+            -e PERF_HELPER \
+            -e BOOTUP_RECLAIM \
+            -e MI_RECLAIM \
+            -e RTMM \
+            -e MILLET_CGROUP \
+            -e MILLET_SIG \
+            -e MILLET_BINDER \
+            -e MILLET_PKG \
+            -e MILLET_BINDER_GKI \
+            -e MILLET_CORE \
+            -e MILLET_HS \
+            -e BINDER_PRIO \
+            -d REKERNEL \
+            -d REKERNEL_NETWORK
+build olddefconfig
+for k in MACH_XIAOMI_LMI XIAOMI_MIUI KSU_SUSFS KSU KSU_LEGACY_419 KSU_HOOK_TRACEPOINT; do grep -x "CONFIG_$k=y" out/.config; done
+build headers_install
+build security/selinux/ fs/namespace.o
+build -k KSU_REQUIRE_PREINIT=1 drivers/kernelsu/ fs/susfs.o drivers/input/input.o kernel/reboot.o
+build -k KSU_REQUIRE_PREINIT=1
+grep -Eq " [tT] kernelsu_init$" out/System.map
+grep -Eq " [tT] susfs_init$" out/System.map
+boot=out/arch/arm64/boot
+find "$boot/dts" -name '*.dtb' -print0 | sort -z | xargs -0 -r cat > "$boot/dtb"
+fetch https://github.com/AstideLabs/android_kernel_xiaomi_sm8250/releases/download/v20260821-a8adb967/APTKernel_MIUI_lmi_NoKernelSU_20260821_101027_anykernel3_a8adb967.zip ak3.zip c0d4431f658018a97c4d64b93f7f7ca6797cdb516526deb61b4fdb76f204910a
+unzip -q ak3.zip -x 'kernels/*' -d ak3
+mkdir -p ak3/kernels/miui
+for f in Image dtb dtbo.img; do test -s "$boot/$f"; cp "$boot/$f" ak3/kernels/miui/; done
+sed -i 's/^kernel.string=.*/kernel.string=APTKernel lmi MIUI HyperOS FinaSU 19ab34b1 SUSFS 2.4.0/' ak3/anykernel.sh
+grep -x 'device.name1=lmi' ak3/anykernel.sh
+zipname="APTKernel_MIUI_lmi_HyperOS_FinaSU-19ab34b1_SUSFS-2.4.0_$(git rev-parse --short HEAD)_AK3.zip"
+(cd ak3 && zip -qr9 "../dist/$zipname" .)
+cp out/.config dist/kernel.config
+cp out/include/config/kernel.release dist/
+(cd dist && unzip -tq "$zipname" && sha256sum "$zipname" > SHA256SUMS)
+
+

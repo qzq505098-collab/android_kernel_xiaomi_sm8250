@@ -1,0 +1,42 @@
+name: lmi MIUI-HyperOS FinaSU-SUSFS AK3
+on:
+  push:
+    branches: [android17-aptusitu]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y bc binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi bison build-essential ccache cpio curl flex gawk gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi gperf libelf-dev libncurses-dev libssl-dev libxml2-utils lz4 lzop python-is-python3 rsync unzip zip zlib1g-dev
+          curl -fsSL --retry 4 https://github.com/ZyCromerZ/Clang/releases/download/16.0.6-20260807-release/Clang-16.0.6-20260807.tar.gz -o "$RUNNER_TEMP/clang.tar.gz"
+          echo "c11341a58e15cebc4e25472291791ae6a5dceb3675c9dfde2cb035ad893b6ae0  $RUNNER_TEMP/clang.tar.gz" | sha256sum -c -
+          mkdir -p "$HOME/zyc-clang"
+          tar -xzf "$RUNNER_TEMP/clang.tar.gz" -C "$HOME/zyc-clang"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ccache
+          key: lmi-miui-${{ github.run_id }}
+          restore-keys: lmi-miui-
+      - run: bash build_lmi_miui.sh lmi
+      - uses: actions/cache/save@v4
+        if: always()
+        continue-on-error: true
+        with:
+          path: ~/.cache/ccache
+          key: lmi-miui-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lmi-MIUI-HyperOS-FinaSU-SUSFS-AK3
+          path: dist/
+          if-no-files-found: error
+
+
