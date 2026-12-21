@@ -24,6 +24,8 @@ done
 # SUSFS v2.4.0: GKI android12-5.10 upstream 6f9968f20f0afa11a21f40ed159262c3b3881c73.
 git apply --check scripts/lmi-4.19-finasu-inline.patch
 git apply scripts/lmi-4.19-finasu-inline.patch
+git apply --check scripts/lmi-4.19-susfs-feature-hooks.patch
+git apply scripts/lmi-4.19-susfs-feature-hooks.patch
 for p in scripts/finasu-4.19{,-port,-arm64-blocks,-susfs,-selinux-query,-seccomp-field,-seccomp-install}.patch; do
   git -C FinaSU apply "$PWD/$p"
 done
@@ -126,6 +128,27 @@ if grep -Eq " [tT] ksu_syscall_hook_manager_init$" out/System.map; then
   echo "Unexpected Tracepoint backend linked" >&2
   exit 1
 fi
+# Verify the SUSFS feature providers are actually wired into the VFS and procfs.
+{
+  while read -r object symbol; do
+    llvm-nm --undefined-only "out/$object" | grep -E " U ${symbol}$" || {
+      echo "Missing SUSFS feature reference: $object -> $symbol" >&2
+      exit 1
+    }
+    printf '%s -> %s\n' "$object" "$symbol"
+  done <<'FEATURES'
+fs/namei.o susfs_is_inode_sus_path
+fs/namei.o susfs_open_redirect_spoof_do_sys_openat
+fs/readdir.o susfs_is_inode_sus_path
+fs/notify/fdinfo.o susfs_sus_kstat_spoof_inotify_fdinfo
+fs/proc/base.o susfs_open_redirect_spoof_do_proc_readlink
+fs/proc/cmdline.o susfs_spoof_cmdline_or_bootconfig
+fs/proc/fd.o susfs_sus_kstat_spoof_proc_fd_seq_show
+fs/proc/task_mmu.o susfs_sus_kstat_spoof_show_map_vma
+fs/statfs.o susfs_sus_kstat_spoof_vfs_statfs
+kernel/sys.o susfs_spoof_uname
+FEATURES
+} | tee dist/susfs-feature-verification.txt
 boot=out/arch/arm64/boot
 grep -aFq "$manager_hash" "$boot/Image"
 find "$boot/dts" -name '*.dtb' -print0 | sort -z | xargs -0 -r cat > "$boot/dtb"
