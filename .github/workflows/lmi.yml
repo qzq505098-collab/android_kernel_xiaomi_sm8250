@@ -1,7 +1,7 @@
 name: lmi AOSP FinaSU AK3
 on:
   push:
-    paths-ignore: ['build_lmi_miui.sh', '.github/workflows/lmi-miui.yml', 'scripts/*susfs*.patch', 'scripts/fix-lmi-installer.py', '.github/workflows/lmi.yml']
+    paths-ignore: ['build_lmi_miui.sh', 'build_lmi_miui_inline.sh', 'scripts/lmi-4.19-finasu-inline.patch', '.github/workflows/lmi-miui.yml', 'scripts/*susfs*.patch', 'scripts/fix-lmi-installer.py', '.github/workflows/lmi.yml']
     branches: [android17-aptusitu]
   workflow_dispatch:
 permissions:

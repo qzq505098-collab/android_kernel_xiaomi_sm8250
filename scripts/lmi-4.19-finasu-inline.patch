@@ -1,0 +1,315 @@
+diff --git a/drivers/input/input.c b/drivers/input/input.c
+--- a/drivers/input/input.c
++++ b/drivers/input/input.c
+@@ -378,7 +378,7 @@
+ 	return disposition;
+ }
+ 
+-#ifdef CONFIG_KSU
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+ extern struct static_key_true ksu_is_input_hook_enabled;
+ extern int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value);
+ #endif
+@@ -388,7 +388,7 @@
+ {
+ 	int disposition = input_get_disposition(dev, type, code, &value);
+ 
+-#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+ 	if (static_branch_unlikely(&ksu_is_input_hook_enabled))
+ 		ksu_handle_input_handle_event(&type, &code, &value);
+ #endif
+diff --git a/fs/exec.c b/fs/exec.c
+--- a/fs/exec.c
++++ b/fs/exec.c
+@@ -1731,7 +1731,7 @@
+ /*
+  * sys_execve() executes a new program.
+  */
+-#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+ extern struct static_key_true ksu_su_compat_enabled;
+ extern struct static_key_true susfs_is_sdcard_android_data_not_decrypted;
+ extern bool __ksu_is_allow_uid_for_current(uid_t uid);
+@@ -1741,34 +1741,22 @@
+ 				void *envp, int *flags);
+ extern int ksu_handle_post_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv,
+ 			void *envp, int *flags, int *retval);
++extern int ksu_setup_preinit_file(struct filename **filename_ptr,
++                                struct user_arg_ptr *argv_user);
++extern int ksu_preinit_handle_post_execveat(int *fd,
++                 struct filename **filename_ptr, void *argv_user,
++                 void *envp_user, int *flags, int *retval, int *preinit_fd);
+ #endif
+-static int __do_execve_file(int fd, struct filename *filename,
++static int do_execve_file_once(int fd, struct filename *filename,
+ 			    struct user_arg_ptr argv,
+ 			    struct user_arg_ptr envp,
+-			    int flags, struct file *file)
++			    int flags, struct file *file, bool *retry_allowed)
+ {
+ 	char *pathbuf = NULL;
+ 	struct linux_binprm *bprm;
+ 	struct files_struct *displaced;
+ 	int retval;
+ 
+-#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
+-	bool is_su_session = false;
+-#endif // #if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
+-
+-	if (IS_ERR(filename))
+-		return PTR_ERR(filename);
+-#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
+-	if (likely(susfs_is_current_proc_umounted()))
+-		goto orig_flow;
+-	if (static_branch_likely(&ksu_su_compat_enabled)) {
+-		if (static_branch_unlikely(&susfs_is_sdcard_android_data_not_decrypted))
+-		is_su_session = !ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
+-	else
+-		is_su_session = !ksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);
+-	}
+-orig_flow:
+-#endif
+ 
+ 	/*
+ 	 * We move the actual failure in case of RLIMIT_NPROC excess from
+@@ -1883,8 +1871,11 @@
+ 	}
+ 
+ 	retval = exec_binprm(bprm);
+-	if (retval < 0)
++	if (retval < 0) {
++		if (!bprm->mm)
++			*retry_allowed = false;
+ 		goto out;
++	}
+ 
+ 	/* execve succeeded */
+ 	current->fs->in_exec = 0;
+@@ -1895,8 +1886,6 @@
+ 	task_numa_free(current, false);
+ 	free_bprm(bprm);
+ 	kfree(pathbuf);
+-	if (filename)
+-		putname(filename);
+ 	if (displaced)
+ 		put_files_struct(displaced);
+ 	return retval;
+@@ -1911,10 +1900,6 @@
+ 	current->fs->in_exec = 0;
+ 	current->in_execve = 0;
+ 
+-#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
+-	if (unlikely(is_su_session))
+-		(void)ksu_handle_post_execveat_sucompat(&fd, &filename, &argv, &envp, &flags, &retval);
+-#endif // #if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
+ 
+ out_free:
+ 	free_bprm(bprm);
+@@ -1924,6 +1909,58 @@
+ 	if (displaced)
+ 		reset_files_struct(displaced);
+ out_ret:
++	return retval;
++}
++
++
++/* The wrapper owns filename. The lower-level exec can be retried once if
++ * the optional PID 1 preinit runner fails before the point of no return.
++ */
++static int __do_execve_file(int fd, struct filename *filename,
++                           struct user_arg_ptr argv,
++                           struct user_arg_ptr envp,
++                           int flags, struct file *file)
++{
++	int retval;
++	bool retry_allowed = true;
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
++	bool is_su_session = false;
++	int preinit_fd = 0;
++#endif
++
++	if (IS_ERR(filename))
++		return PTR_ERR(filename);
++
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
++	if (filename && !file && !susfs_is_current_proc_no_su()) {
++		if (static_branch_likely(&ksu_su_compat_enabled)) {
++			if (static_branch_unlikely(&susfs_is_sdcard_android_data_not_decrypted))
++				is_su_session = !ksu_handle_execveat(&fd, &filename,
++								    &argv, &envp, &flags);
++			else
++				is_su_session = !ksu_handle_execveat_sucompat(&fd, &filename,
++									     &argv, &envp, &flags);
++		}
++		if (unlikely(current->pid == 1) && !is_su_session &&
++		    (fd == AT_FDCWD || !(flags & AT_EMPTY_PATH)))
++			preinit_fd = ksu_setup_preinit_file(&filename, &argv);
++	}
++#endif
++
++	retval = do_execve_file_once(fd, filename, argv, envp, flags, file, &retry_allowed);
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
++	if (unlikely(is_su_session))
++		(void)ksu_handle_post_execveat_sucompat(&fd, &filename,
++						      &argv, &envp, &flags, &retval);
++	if (unlikely(preinit_fd > 0)) {
++		if (ksu_preinit_handle_post_execveat(&fd, &filename, &argv,
++						     &envp, &flags, &retval,
++						     &preinit_fd) &&
++		    retry_allowed && !fatal_signal_pending(current))
++			retval = do_execve_file_once(fd, filename, argv, envp, flags,
++						    NULL, &retry_allowed);
++	}
++#endif
+ 	if (filename)
+ 		putname(filename);
+ 	return retval;
+diff --git a/fs/open.c b/fs/open.c
+--- a/fs/open.c
++++ b/fs/open.c
+@@ -357,7 +357,7 @@
+  * We do this by temporarily clearing all FS-related capabilities and
+  * switching the fsuid/fsgid around to the real ones.
+  */
+-#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+ extern struct static_key_true ksu_su_compat_enabled;
+ extern bool __ksu_is_allow_uid_for_current(uid_t uid);
+ extern int ksu_handle_faccessat(int *dfd, struct filename **filename, int *mode,
+@@ -373,7 +373,7 @@
+ 	int res;
+ 	unsigned int lookup_flags = LOOKUP_FOLLOW;
+ 
+-#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+ 	struct filename *fname = NULL;
+ #endif
+ 
+@@ -418,7 +418,7 @@
+ 
+ 	old_cred = override_creds(override_cred);
+ retry:
+-#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+ 	fname = getname_flags(filename, lookup_flags, NULL);
+ 
+ 	if (likely(susfs_is_current_proc_no_su()))
+diff --git a/fs/read_write.c b/fs/read_write.c
+--- a/fs/read_write.c
++++ b/fs/read_write.c
+@@ -586,13 +586,13 @@
+ 	return ret;
+ }
+ 
+-#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_LEGACY_419)
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+ extern struct static_key_true ksu_is_init_rc_hook_enabled;
+-extern __attribute__((cold)) int ksu_handle_sys_read(unsigned int fd);
++extern void ksu_handle_sys_read(unsigned int fd);
+ #endif
+ SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
+ {
+-#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_LEGACY_419)
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+ 	if (static_branch_unlikely(&ksu_is_init_rc_hook_enabled))
+ 		ksu_handle_sys_read(fd);
+ #endif
+diff --git a/fs/stat.c b/fs/stat.c
+--- a/fs/stat.c
++++ b/fs/stat.c
+@@ -25,13 +25,13 @@
+ #include <linux/susfs_def.h>
+ #include "mount.h"
+ #endif
+-#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+ extern struct static_key_true ksu_is_init_rc_hook_enabled;
+ extern void ksu_handle_vfs_fstat(int fd, loff_t *kstat_size_ptr);
+ extern struct static_key_true ksu_su_compat_enabled;
+ extern bool __ksu_is_allow_uid_for_current(uid_t uid);
+ extern int ksu_handle_stat(int *dfd, struct filename **filename, int *flags);
+-#endif // #if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
++#endif
+ 
+ #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+ extern bool susfs_is_inode_sus_kstat(struct inode *inode, bool *out_is_fuse);
+@@ -204,10 +204,10 @@
+ 	if (f.file) {
+ 		error = vfs_getattr(&f.file->f_path, stat,
+ 				    request_mask, query_flags);
+-#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
+-		if (static_branch_unlikely(&ksu_is_init_rc_hook_enabled))
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
++		if (!error && static_branch_unlikely(&ksu_is_init_rc_hook_enabled))
+ 			ksu_handle_vfs_fstat(fd, &stat->size);
+-#endif // #if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
++#endif
+ 
+ 		fdput(f);
+ 	}
+@@ -237,7 +237,7 @@
+ 	int error = -EINVAL;
+ 	unsigned int lookup_flags = LOOKUP_FOLLOW | LOOKUP_AUTOMOUNT;
+ 
+-#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+ 	struct filename *fname = NULL;
+ #endif
+ 
+@@ -253,7 +253,7 @@
+ 		lookup_flags |= LOOKUP_EMPTY;
+ 
+ retry:
+-#if defined(CONFIG_KSU_SUSFS) && !defined(CONFIG_KSU_LEGACY_419)
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+ 	fname = getname_flags(filename, lookup_flags, NULL);
+ 
+ 	if (likely(susfs_is_current_proc_no_su()))
+diff --git a/kernel/reboot.c b/kernel/reboot.c
+--- a/kernel/reboot.c
++++ b/kernel/reboot.c
+@@ -320,14 +320,16 @@
+ 	int ret = 0;
+ #ifdef CONFIG_KSU_SUSFS
+     if (system_state == SYSTEM_RUNNING) {
+-#ifdef CONFIG_KSU_LEGACY_419
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
++        ret = ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);
++        if (ret != -EINVAL)
++            return ret;
++#else
+         if (magic2 == SUSFS_MAGIC) {
+             ret = ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);
+             if (ret != -EINVAL)
+                 return ret;
+         }
+-#else
+-        ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);
+ #endif
+     }
+ #endif
+diff --git a/kernel/sys.c b/kernel/sys.c
+--- a/kernel/sys.c
++++ b/kernel/sys.c
+@@ -623,6 +623,9 @@
+  * This function implements a generic ability to update ruid, euid,
+  * and suid.  This allows you to implement the 4.4 compatible seteuid().
+  */
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
++extern int ksu_handle_setresuid(uid_t ruid, uid_t euid, uid_t suid);
++#endif
+ long __sys_setresuid(uid_t ruid, uid_t euid, uid_t suid)
+ {
+ 	struct user_namespace *ns = current_user_ns();
+@@ -680,6 +683,10 @@
+ 	retval = security_task_fix_setuid(new, old, LSM_SETID_RES);
+ 	if (retval < 0)
+ 		goto error;
++
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
++	(void)ksu_handle_setresuid(new->uid.val, new->euid.val, new->suid.val);
++#endif
+ 
+ 	return commit_creds(new);
+ 
