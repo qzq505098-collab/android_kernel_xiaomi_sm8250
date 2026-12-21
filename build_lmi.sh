@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Adapted from AstideLabs/kernel_xiaomi_sm8250_mod build_kernel.sh (lmi AOSP).
+# Adapted from AstideLabs/android_kernel_xiaomi_sm8250 v20260821-a8adb967 build_kernel.sh (lmi AOSP).
 set -euo pipefail
 [[ ${1:-lmi} == lmi ]]
 export ARCH=arm64 SUBARCH=arm64 PATH="$HOME/zyc-clang/bin:$PATH"
@@ -10,8 +10,9 @@ fetch() {
   echo "$3  $2" | sha256sum -c -
 }
 test ! -e FinaSU
-git clone --single-branch -b v2.0.6 https://github.com/LyraVoid/FinaSU.git FinaSU
-test "$(git -C FinaSU rev-parse HEAD)" = 2021267c6a532ebe46354cfeb6211baf15919d13
+git clone --single-branch -b master https://github.com/LyraVoid/FinaSU.git FinaSU
+git -C FinaSU checkout --detach 19ab34b16668c09dc62a544b1d6f500712c61807
+test "$(git -C FinaSU rev-parse HEAD)" = 19ab34b16668c09dc62a544b1d6f500712c61807
 for p in scripts/lmi-4.19-{kernel-apis,seccomp-install}.patch; do
   git apply --reverse --check "$p" 2>/dev/null || git apply "$p"
 done
@@ -35,10 +36,11 @@ fetch https://github.com/AstideLabs/android_kernel_xiaomi_sm8250/releases/downlo
 unzip -q ak3.zip -x 'kernels/*' -d ak3
 mkdir -p ak3/kernels/aosp
 for f in Image dtb dtbo.img; do test -s "$boot/$f"; cp "$boot/$f" ak3/kernels/aosp/; done
-sed -i 's/^kernel.string=.*/kernel.string=APTKernel lmi AOSP FinaSU v2.0.6/' ak3/anykernel.sh
+sed -i 's/^kernel.string=.*/kernel.string=APTKernel lmi AOSP FinaSU 19ab34b1/' ak3/anykernel.sh
 grep -x 'device.name1=lmi' ak3/anykernel.sh
-zipname="APTKernel_AOSP_lmi_FinaSU-v2.0.6_$(git rev-parse --short HEAD)_AK3.zip"
+zipname="APTKernel_AOSP_lmi_FinaSU-19ab34b1_$(git rev-parse --short HEAD)_AK3.zip"
 (cd ak3 && zip -qr9 "../dist/$zipname" .)
 cp out/.config dist/kernel.config
 cp out/include/config/kernel.release dist/
 (cd dist && unzip -tq "$zipname" && sha256sum "$zipname" > SHA256SUMS)
+
