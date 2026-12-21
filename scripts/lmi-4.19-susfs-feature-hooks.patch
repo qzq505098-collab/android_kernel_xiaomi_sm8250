@@ -1562,7 +1562,7 @@ diff --git a/fs/statfs.c b/fs/statfs.c
 +	retval = security_sb_statfs(dentry);
 +	if (retval)
 +		return retval;
-+	if (susfs_sus_kstat_spoof_vfs_statfs(d_backing_inode(dentry), buf, is_fuse))
++	if (!susfs_sus_kstat_spoof_vfs_statfs(d_backing_inode(dentry), buf, is_fuse))
 +		goto orig_flow;
 +	retval = dentry->d_sb->s_op->statfs(dentry, buf);
 +orig_flow:
@@ -1700,27 +1700,19 @@ diff --git a/mm/memory.c b/mm/memory.c
  
  #include "internal.h"
  
-@@ -4496,11 +4500,20 @@
- 	if (mmap_read_lock_killable(mm))
- 		return 0;
- 
-+#ifdef CONFIG_KSU_SUSFS_SUS_MAP
-+	vma = find_vma(mm, addr);
-+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_MAP
-+
- 	/* ignore errors, just check how much was successfully transferred */
- 	while (len) {
- 		int bytes, ret, offset;
+@@ -4502,6 +4506,12 @@
  		void *maddr;
  		struct page *page = NULL;
-+
+ 
 +#ifdef CONFIG_KSU_SUSFS_SUS_MAP
++		vma = find_vma(mm, addr);
 +		if (vma && vma->vm_file && SUSFS_IS_INODE_SUS_MAP(file_inode(vma->vm_file)))
 +			break;
 +#endif // #ifdef CONFIG_KSU_SUSFS_SUS_MAP
- 
++
  		ret = get_user_pages_remote(tsk, mm, addr, 1,
  				gup_flags, &page, &vma, NULL);
+ 		if (ret <= 0) {
 diff --git a/security/selinux/avc.c b/security/selinux/avc.c
 --- a/security/selinux/avc.c
 +++ b/security/selinux/avc.c
