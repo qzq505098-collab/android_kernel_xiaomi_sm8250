@@ -1,0 +1,27 @@
+diff --git a/kernel/infra/seccomp_cache.c b/kernel/infra/seccomp_cache.c
+--- a/kernel/infra/seccomp_cache.c
++++ b/kernel/infra/seccomp_cache.c
+@@ -9,6 +9,23 @@
+ #include "infra/seccomp_cache.h"
+ 
+ #ifdef CONFIG_KSU_LEGACY_419
++#include <asm/unistd.h>
++#include <linux/audit.h>
++#include "supercall/internal.h"
++#include "uapi/supercall.h"
++
++/* Only the authenticated driver-install handshake needs a 4.19 exception. */
++bool ksu_seccomp_allow_driver_install(const struct seccomp_data *sd)
++{
++    if (sd->arch != AUDIT_ARCH_AARCH64 || sd->nr != __NR_reboot ||
++        (u32)sd->args[0] != KSU_INSTALL_MAGIC1 ||
++        (u32)sd->args[1] != KSU_INSTALL_MAGIC2 ||
++        (u32)sd->args[2] != 0 || !sd->args[3])
++        return false;
++
++    return allowed_for_su();
++}
++
+ /* Linux 4.19's seccomp implementation has no syscall allow bitmap. */
+ void ksu_seccomp_clear_cache(struct seccomp_filter *filter, int nr)
+ {

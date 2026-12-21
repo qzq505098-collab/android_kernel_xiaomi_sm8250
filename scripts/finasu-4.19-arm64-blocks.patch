@@ -1,0 +1,33 @@
+diff --git a/kernel/hook/arm64/patch_memory.c b/kernel/hook/arm64/patch_memory.c
+--- a/kernel/hook/arm64/patch_memory.c
++++ b/kernel/hook/arm64/patch_memory.c
+@@ -45,16 +45,25 @@
+ #endif
+ 
+     pud = pud_offset(p4d, addr);
+-    if (pud_none(*pud) || pud_bad(*pud))
+-        goto fail;
+-#if defined(pud_leaf)
++    if (pud_none(*pud))
++        goto fail;
++#ifdef CONFIG_KSU_LEGACY_419
++    if (pud_sect(*pud))
++        return __pud_to_phys(*pud) + (addr & ~PUD_MASK);
++#elif defined(pud_leaf)
+     if (pud_leaf(*pud)) {
+         return __pud_to_phys(*pud) + ((addr & ~PUD_MASK));
+     }
+ #endif
+ 
++    if (pud_bad(*pud))
++        goto fail;
++
+     pmd = pmd_offset(pud, addr);
+-#if defined(pmd_leaf)
++#ifdef CONFIG_KSU_LEGACY_419
++    if (pmd_sect(*pmd))
++        return __pmd_to_phys(*pmd) + (addr & ~PMD_MASK);
++#elif defined(pmd_leaf)
+     if (pmd_leaf(*pmd)) {
+         return __pmd_to_phys(*pmd) + ((addr & ~PMD_MASK));
+     }
