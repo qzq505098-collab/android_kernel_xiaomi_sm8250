@@ -76,7 +76,7 @@ python3 scripts/test-lmi-upstream-coverage.py . out/include/generated/ksu_susfs_
 build headers_install
 build security/selinux/ fs/namespace.o
 cp out/.config out/.config.shipping
-matrix_targets=(drivers/kernelsu/ drivers/input/input.o fs/exec.o fs/open.o fs/read_write.o fs/ioctl.o fs/stat.o fs/susfs.o fs/namei.o fs/readdir.o fs/proc/base.o fs/proc/task_mmu.o fs/proc/fd.o fs/proc/cmdline.o fs/proc_namespace.o fs/notify/fdinfo.o fs/statfs.o fs/super.o mm/memory.o security/selinux/avc.o security/selinux/hooks.o security/selinux/selinuxfs.o security/selinux/ss/services.o security/selinux/ss/status.o kernel/kallsyms.o kernel/sys.o kernel/reboot.o kernel/seccomp.o)
+matrix_targets=(drivers/kernelsu/ drivers/input/input.o fs/exec.o fs/open.o fs/read_write.o fs/ioctl.o fs/stat.o fs/susfs.o fs/namei.o fs/readdir.o fs/proc/base.o fs/proc/task_mmu.o fs/proc/fd.o fs/proc/cmdline.o fs/proc_namespace.o fs/notify/fdinfo.o fs/statfs.o fs/super.o mm/memory.o security/selinux/ kernel/kallsyms.o kernel/sys.o kernel/reboot.o kernel/seccomp.o)
 check_profile() {
   local name=$1
   shift
@@ -135,13 +135,13 @@ HOOKS
 } | tee dist/inline-hook-verification.txt
 # Generate the final output filter from shipping provider objects. Keep the
 # internal symbol table intact for the provider's own runtime resolver.
-python3 scripts/generate-lmi-symbol-filter.py out/include/generated/ksu_susfs_symbols.h --objects out/drivers/kernelsu/kernelsu.o out/fs/susfs.o --list dist/hidden-symbols.txt | tee dist/symbol-filter-generation.json
+python3 scripts/generate-lmi-symbol-filter.py out/include/generated/ksu_susfs_symbols.h --objects out/drivers/kernelsu/built-in.a out/fs/susfs.o --list dist/hidden-symbols.txt | tee dist/symbol-filter-generation.json
 python3 scripts/test-lmi-upstream-coverage.py . out/include/generated/ksu_susfs_symbols.h | tee dist/upstream-coverage-regressions.txt
 # Alternate-profile objects can remain on disk; inspect the linked backend below.
 build -k KSU_REQUIRE_PREINIT=1
 {
-  for symbol in sys_call_table schedule selinux_inode_setxattr; do
-    grep -Eq " [tTrR] ${symbol}$" out/System.map
+  for symbol in sys_call_table schedule selinux_state; do
+    grep -Eq " [tTdDrRbB] ${symbol}$" out/System.map
     printf 'Internal symbol retained: %s\n' "$symbol"
   done
   while read -r object symbol; do

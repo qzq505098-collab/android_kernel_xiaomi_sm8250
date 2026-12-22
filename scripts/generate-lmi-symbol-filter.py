@@ -24,9 +24,10 @@ if not args.seed:
     for obj in args.objects:
         output = subprocess.check_output([args.nm, '--defined-only', '--format=posix', obj], text=True)
         for line in output.splitlines():
-            fields = line.split()
-            if len(fields) >= 2 and fields[1] in 'tTdDbBrRsSvVwW' and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_.$]*', fields[0]):
-                owned.add(fields[0])
+            # Accept both plain object lines and archive(member): prefixes.
+            match = re.search(r'(?:^|\s)([A-Za-z_][A-Za-z0-9_.$]*)\s+([tTdDbBrRsSvVwW])(?:\s|$)', line)
+            if match:
+                owned.add(match[1])
     assert len(owned) > 100, 'Unexpectedly small provider definition list'
     names.update(owned)
 names = sorted(names)
