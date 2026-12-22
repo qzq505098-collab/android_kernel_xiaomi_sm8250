@@ -14,7 +14,7 @@ def source(name):
     return (root / name).read_text(encoding='utf8')
 
 def function(text, name):
-    match = re.search(r'(?m)^(?:static (?:inline )?)?(?:int|void|bool|pagemap_entry_t) ' + name + r'\(', text)
+    match = re.search(r'(?m)^(?:static (?:inline )?)?(?:int|void|bool|pagemap_entry_t) ' + name + r'\([^;{}]*\)\s*\{', text)
     assert match, name
     begin = text.index('{', match.start())
     depth = 1
@@ -176,6 +176,29 @@ int main(void) {
 }
 ''')
     runtime = source('FinaSU/kernel/runtime/ksud_integration.c')
+    run_c('input-stop-deferred', r'''
+#include <assert.h>
+#include <stdbool.h>
+#define CONFIG_KSU_HOOK_SUSFS_INLINE 1
+struct work_struct { int unused; };
+static struct work_struct stop_input_hook_work;
+static int input_hook_stopped, queued;
+static bool locked=true;
+static struct { bool enabled; } ksu_is_input_hook_enabled={true};
+static int atomic_xchg(int *v,int next) { int old=*v;*v=next;return old; }
+#define static_key_enabled(k) ((k)->enabled)
+#define static_branch_disable(k) do { assert(!locked);(k)->enabled=false; } while(0)
+static void schedule_work(struct work_struct *w) { assert(w==&stop_input_hook_work);++queued; }
+''' + function(runtime, 'do_stop_input_hook') + function(runtime, 'ksu_stop_input_hook_runtime') + r'''
+int main(void) {
+    ksu_stop_input_hook_runtime();
+    assert(input_hook_stopped==1 && queued==1 && ksu_is_input_hook_enabled.enabled);
+    ksu_stop_input_hook_runtime(); assert(queued==1);
+    locked=false;do_stop_input_hook(&stop_input_hook_work);
+    assert(!ksu_is_input_hook_enabled.enabled);
+    return 0;
+}
+''')
     stop = function(runtime, 'ksu_stop_input_hook_runtime')
     assert 'static_branch_disable' not in stop and 'schedule_work' in stop and 'atomic_xchg' in stop
     assert 'DECLARE_WORK(stop_input_hook_work' in runtime
