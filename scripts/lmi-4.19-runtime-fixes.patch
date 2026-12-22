@@ -167,7 +167,32 @@ diff --git a/fs/susfs.c b/fs/susfs.c
  #endif
  
  /* selinux hide */
-@@ -2264,8 +2266,12 @@
+@@ -184,6 +186,7 @@
+  * susfs_restore_creds() afterwards.
+  * Returns the original credentials on success, NULL on failure.
+  */
++#if defined(CONFIG_KSU_SUSFS_SUS_PATH) || defined(CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER)
+ static struct cred *susfs_switch_to_ksu_domain(void) {
+ 	struct cred *orig_cred = NULL;
+ 	struct cred *cred = NULL;
+@@ -224,6 +227,7 @@
+ 
+ 	commit_creds(orig_cred);
+ }
++#endif
+ 
+ /* sus_path */
+ #ifdef CONFIG_KSU_SUSFS_SUS_PATH
+@@ -2246,7 +2250,7 @@
+ }
+ 
+ /* get susfs enabled features */
+-static int copy_config_to_buf(const char *config_string, char *buf_ptr, size_t *copied_size, size_t bufsize) {
++static inline int copy_config_to_buf(const char *config_string, char *buf_ptr, size_t *copied_size, size_t bufsize) {
+ 	size_t tmp_size = strlen(config_string);
+ 
+ 	*copied_size += tmp_size;
+@@ -2264,8 +2268,12 @@
  	size_t copied_size = 0;
  
  	if (!info) {
@@ -182,7 +207,7 @@ diff --git a/fs/susfs.c b/fs/susfs.c
  	}
  
  	if (copy_from_user(info, (struct st_susfs_enabled_features __user*)*user_info, sizeof(struct st_susfs_enabled_features))) {
-@@ -2326,6 +2332,7 @@
+@@ -2326,6 +2334,7 @@
  	buf_ptr = info->enabled_features + copied_size;
  #endif // #ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
  
@@ -190,7 +215,7 @@ diff --git a/fs/susfs.c b/fs/susfs.c
  	info->err = 0;
  out_copy_to_user:
  	if (copy_to_user((struct st_susfs_enabled_features __user*)*user_info, info, sizeof(struct st_susfs_enabled_features))) {
-@@ -2395,13 +2402,17 @@
+@@ -2395,13 +2404,17 @@
  								struct fsnotify_mark **out);
  
  static unsigned long sdcard_cleanup_scheduled;
@@ -209,7 +234,7 @@ diff --git a/fs/susfs.c b/fs/susfs.c
  	if (static_key_enabled(&susfs_is_sdcard_android_data_not_decrypted))
  		static_branch_disable(&susfs_is_sdcard_android_data_not_decrypted);
  	SUSFS_LOGI("/sdcard is decrypted\n");
-@@ -2410,6 +2421,7 @@
+@@ -2410,6 +2423,7 @@
  	grp = xchg(&g, NULL);
  	if (grp)
  		fsnotify_destroy_group(grp);
@@ -217,7 +242,7 @@ diff --git a/fs/susfs.c b/fs/susfs.c
  
  	inode = xchg(&g_watch.inode, NULL);
  	if (inode)
-@@ -2419,6 +2431,7 @@
+@@ -2419,6 +2433,7 @@
  		path_put(&g_watch.kpath);
  		memset(&g_watch.kpath, 0, sizeof(g_watch.kpath));
  	}
@@ -225,7 +250,7 @@ diff --git a/fs/susfs.c b/fs/susfs.c
  }
  
  static int watch_one_dir(struct watch_dir *wd)
-@@ -2432,6 +2445,7 @@
+@@ -2432,6 +2447,7 @@
  	if (!wd->inode) {
  		SUSFS_LOGE("wd->inode is NULL\n");
  		path_put(&wd->kpath);
@@ -233,7 +258,7 @@ diff --git a/fs/susfs.c b/fs/susfs.c
  		return -ENOENT;
  	}
  	ihold(wd->inode);
-@@ -2442,6 +2456,7 @@
+@@ -2442,6 +2458,7 @@
  		iput(wd->inode);
  		wd->inode = NULL;
  		path_put(&wd->kpath);
@@ -241,7 +266,7 @@ diff --git a/fs/susfs.c b/fs/susfs.c
  		return ret;
  	}
  	SUSFS_LOGI("watching %s\n", wd->path);
-@@ -2469,7 +2484,12 @@
+@@ -2469,7 +2486,12 @@
  	return 0;
  }
  
@@ -254,7 +279,7 @@ diff --git a/fs/susfs.c b/fs/susfs.c
  #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)
  	.handle_inode_event = susfs_handle_sdcard_inode_event,
  #else
-@@ -2514,54 +2534,84 @@
+@@ -2514,54 +2536,84 @@
  		return -EINVAL;
  	}
  	*out = m;
