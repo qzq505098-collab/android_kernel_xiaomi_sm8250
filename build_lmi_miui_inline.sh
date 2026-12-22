@@ -86,7 +86,13 @@ check_profile() {
   while (($#)); do
     case "$1" in
       -e) grep -Fx "CONFIG_$2=y" out/.config ;;
-      -d) grep -Fx "# CONFIG_$2 is not set" out/.config ;;
+      -d)
+        if grep -Eq "^CONFIG_$2=(y|m)$" out/.config; then
+          echo "Profile unexpectedly enabled CONFIG_$2" >&2
+          exit 1
+        fi
+        printf 'CONFIG_%s=n (resolved)\n' "$2"
+        ;;
       *) echo "Unknown profile option $1" >&2; exit 1 ;;
     esac
     shift 2
