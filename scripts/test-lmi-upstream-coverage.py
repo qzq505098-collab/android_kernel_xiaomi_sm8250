@@ -171,13 +171,16 @@ int main(void){
 #include <stdbool.h>
 #include <stdint.h>
 #include <sys/types.h>
+#include <stddef.h>
 #include <sys/stat.h>
 #include <errno.h>
 typedef uint64_t u64;
+typedef int64_t s64;
 #define CONFIG_KSU_LEGACY_419 1
 #define FMODE_READ 1
 #define FMODE_WRITE 2
 #define O_APPEND 0x400
+#define CAP_SYS_ADMIN 1
 struct inode{unsigned int i_mode;void *i_sb;long i_size;};
 struct file;
 struct file_operations{
@@ -186,12 +189,21 @@ struct file_operations{
  int(*dedupe_file_range)(struct file*,loff_t,struct file*,loff_t,u64);
  ssize_t(*copy_file_range)(struct file*,loff_t,struct file*,loff_t,size_t,unsigned int);
 };
-struct file{struct file_operations *f_op;void *private_data;struct inode *inode;unsigned int f_mode,f_flags;};
+struct file{struct file_operations *f_op;void *private_data;struct inode *inode;unsigned int f_mode,f_flags;struct {void *mnt;} f_path;};
+struct fd{struct file *file;};
 struct ksu_file_wrapper{struct file *orig;};
 static int ksu_wrapper_release(struct inode*i,struct file*f){return 0;}
 #define file_inode(f) ((f)->inode)
 #define i_size_read(i) ((i)->i_size)
 static struct file *expected_src,*expected_dst;static int callback_error,calls,verify_error;
+static struct file *selected_fd;static int fdputs;
+static struct fd fdget(unsigned long fd){return(struct fd){selected_fd};}
+static void fdput(struct fd fd){assert(fd.file==selected_fd);++fdputs;}
+static void file_start_write(struct file*f){assert(f==expected_dst);}
+static void file_end_write(struct file*f){assert(f==expected_dst);}
+static int mnt_want_write_file(struct file*f){assert(f==expected_dst);return 0;}
+static void mnt_drop_write_file(struct file*f){assert(f==expected_dst);}
+static bool capable(int cap){return false;}
 static int clone_verify_area(struct file*f,loff_t pos,u64 len,bool write){return verify_error;}
 static void fsnotify_access(struct file*f){}
 static void fsnotify_modify(struct file*f){}
@@ -203,7 +215,8 @@ static ssize_t underlying_copy(struct file*s,loff_t sp,struct file*d,loff_t dp,s
 }
 '''
     funcs=''.join(function(wrapper,n) for n in ['ksu_get_real_file','ksu_wrapper_clone_file_range','ksu_wrapper_dedupe_file_range','ksu_wrapper_copy_file_range'])
-    funcs+=function(vfs,'do_clone_file_range')
+    funcs+=''.join(function(vfs,n) for n in ['do_clone_file_range','vfs_clone_file_range','vfs_dedupe_file_range_one'])
+    funcs+=function(source('fs/ioctl.c'),'ioctl_file_clone')
     run('fd-wrapper-legacy',pre+funcs+r'''
 int main(void){
     int sb,anonymous_sb;
@@ -215,6 +228,8 @@ int main(void){
     struct file ws={&wrapped_ops,&sw,&anonymous,FMODE_READ,0},wd={&wrapped_ops,&dw,&anonymous,FMODE_WRITE,0};
     struct ksu_file_wrapper nested={&ws};
     struct file nested_file={&wrapped_ops,&nested,&anonymous,FMODE_READ,0};
+    src.f_path.mnt=dst.f_path.mnt=&sb;
+    ws.f_path.mnt=wd.f_path.mnt=nested_file.f_path.mnt=&anonymous_sb;
     expected_src=&src;expected_dst=&dst;
     assert(!ksu_wrapper_clone_file_range(&nested_file,10,&wd,20,30));
     assert(!ksu_wrapper_dedupe_file_range(&ws,10,&wd,20,30));
@@ -223,6 +238,12 @@ int main(void){
     assert(!do_clone_file_range(&src,10,&wd,20,30));
     assert(!do_clone_file_range(&ws,10,&dst,20,30));
     assert(calls==6);
+    selected_fd=&ws;assert(!ioctl_file_clone(&wd,1,10,30,20));
+    selected_fd=&src;assert(!ioctl_file_clone(&wd,1,10,30,20));
+    selected_fd=&ws;assert(!ioctl_file_clone(&dst,1,10,30,20));
+    assert(fdputs==3);
+    assert(!vfs_dedupe_file_range_one(&ws,10,&wd,20,30));
+    assert(calls==10);
     callback_error=-ENOSPC;assert(ksu_wrapper_clone_file_range(&ws,10,&wd,20,30)==-ENOSPC);
     verify_error=-EACCES;assert(do_clone_file_range(&ws,10,&wd,20,30)==-EACCES);
     raw_ops.clone_file_range=NULL;assert(ksu_wrapper_clone_file_range(&ws,10,&wd,20,30)==-EOPNOTSUPP);
@@ -233,6 +254,7 @@ int main(void){
     assert 'p->ops.clone_file_range' in wrapper and 'p->ops.dedupe_file_range' in wrapper
     for name in ['vfs_copy_file_range','vfs_clone_file_range','do_clone_file_range','vfs_dedupe_file_range_one','vfs_dedupe_file_range']:
         assert 'ksu_get_real_file' in function(vfs,name),name
+    assert 'ksu_get_real_file' in function(source('fs/ioctl.c'),'ioctl_file_clone')
 
     kall=source('kernel/kallsyms.c');defs=source('include/linux/susfs_def.h')
     run('symbol-output-filter',r'''

@@ -76,7 +76,7 @@ python3 scripts/test-lmi-upstream-coverage.py . out/include/generated/ksu_susfs_
 build headers_install
 build security/selinux/ fs/namespace.o
 cp out/.config out/.config.shipping
-matrix_targets=(drivers/kernelsu/ drivers/input/input.o fs/exec.o fs/open.o fs/read_write.o fs/stat.o fs/susfs.o fs/namei.o fs/readdir.o fs/proc/base.o fs/proc/task_mmu.o fs/proc/fd.o fs/proc/cmdline.o fs/proc_namespace.o fs/notify/fdinfo.o fs/statfs.o fs/super.o mm/memory.o security/selinux/avc.o security/selinux/hooks.o security/selinux/selinuxfs.o security/selinux/ss/services.o security/selinux/ss/status.o kernel/kallsyms.o kernel/sys.o kernel/reboot.o kernel/seccomp.o)
+matrix_targets=(drivers/kernelsu/ drivers/input/input.o fs/exec.o fs/open.o fs/read_write.o fs/ioctl.o fs/stat.o fs/susfs.o fs/namei.o fs/readdir.o fs/proc/base.o fs/proc/task_mmu.o fs/proc/fd.o fs/proc/cmdline.o fs/proc_namespace.o fs/notify/fdinfo.o fs/statfs.o fs/super.o mm/memory.o security/selinux/avc.o security/selinux/hooks.o security/selinux/selinuxfs.o security/selinux/ss/services.o security/selinux/ss/status.o kernel/kallsyms.o kernel/sys.o kernel/reboot.o kernel/seccomp.o)
 check_profile() {
   local name=$1
   shift
@@ -157,6 +157,7 @@ drivers/kernelsu/feature/selinux_query_419.o susfs_selinux_hide_set_419
 drivers/kernelsu/selinux/policy_transaction_419.o susfs_prepare_status_419
 drivers/kernelsu/selinux/policy_transaction_419.o susfs_refresh_selinux_hide_419
 fs/read_write.o ksu_get_real_file
+fs/ioctl.o ksu_get_real_file
 COVERAGE
   for symbol in handle_selinux_setprocattr handle_selinux_inode_setxattr handle_selinux_inode_post_setxattr; do
     llvm-nm --defined-only out/security/selinux/hooks.o | grep -E " [tT] ${symbol}$"
