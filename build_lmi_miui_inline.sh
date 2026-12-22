@@ -213,11 +213,10 @@ find "$boot/dts" -name '*.dtb' -print0 | sort -z | xargs -0 -r cat > "$boot/dtb"
 fetch https://github.com/AstideLabs/android_kernel_xiaomi_sm8250/releases/download/v20260821-a8adb967/APTKernel_MIUI_lmi_NoKernelSU_20260821_101027_anykernel3_a8adb967.zip ak3.zip c0d4431f658018a97c4d64b93f7f7ca6797cdb516526deb61b4fdb76f204910a
 unzip -q ak3.zip -x 'kernels/*' -d ak3
 python3 scripts/fix-lmi-installer.py ak3
-mkdir -p ak3/kernels/miui
-for f in Image dtb dtbo.img; do test -s "$boot/$f"; cp "$boot/$f" ak3/kernels/miui/; done
-sed -i 's/^kernel.string=.*/kernel.string=APTKernel lmi MIUI HyperOS FinaSU 19ab34b1 SUSFS 2.4.0 Inline repaired/' ak3/anykernel.sh
+# Compile DTBs for a source compatibility audit, never include them in the recovery ZIP.
+python3 scripts/lmi-bootonly-package.py ak3 "$boot/Image" "$boot/dtb" "$boot/dtbo.img" out/.config scripts/lmi-boot-profile.json > dist/device-tree-verification.json
 grep -x 'device.name1=lmi' ak3/anykernel.sh
-zipname="APTKernel_MIUI_lmi_HyperOS_FinaSU-19ab34b1_SUSFS-2.4.0_Inline_$(git rev-parse --short HEAD)_AK3.zip"
+zipname="APTKernel_MIUI_lmi_HyperOS_FinaSU-19ab34b1_SUSFS-2.4.0_Inline_$(git rev-parse --short HEAD)_BOOTONLY_AK3.zip"
 (cd ak3 && zip -qr9 "../dist/$zipname" .)
 cp out/.config dist/kernel.config
 cp out/include/config/kernel.release dist/

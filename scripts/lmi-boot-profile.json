@@ -1,0 +1,31 @@
+{
+  "required_boot_sha256": "bdb4f50f8ded068a9a2b3c7579705bdc091a5fc19c1842cfff348cdc36cba333",
+  "required_dtbo_sha256": "3fc2070d8613006f98d5e989165d45a1b7fb2b077888c21e12f98a11c9162f1d",
+  "preserved_dtb_sha256": "bb24aed5b927f63c587f89971d7f9f91fdbdffd4af7c3ddfe276346d3afbb289",
+  "working_dtbo_count": 27,
+  "observed_working_dtbo_index": 23,
+  "working_dtb_order": [
+    "dacc85f02c9f9fc467d4e6e9df067b1cc7420532ee7f812a28b5a0a8a2a48826",
+    "209a9deb67541119553ab26510837d9a280c370ab495524da7946383537f42c8",
+    "c68add955a854964310aabbe304c6a0a709d24ca4e2d10684d87ce61aebe1d76"
+  ],
+  "profile": "lmi-lmipro OS4.0.2.0 verified rollback 2026-12-22",
+  "kernel_config_required": [
+    "BATT_VERIFY_BY_DS28E16",
+    "BQ2597X_CHARGE_PUMP",
+    "FINGERPRINT_GOODIX_FOD",
+    "HALL_AKM09970",
+    "INPUT_AW8697_HAPTIC",
+    "INPUT_FINGERPRINT",
+    "LEDS_AW2015",
+    "MACH_XIAOMI_LMI",
+    "MOTOR_DRV8846",
+    "ONEWIRE_GPIO",
+    "TECHPACK_CAMERA_XIAOMI",
+    "TOUCHSCREEN_FTS",
+    "TOUCHSCREEN_XIAOMI_TOUCHFEATURE",
+    "US_PROXIMITY"
+  ],
+  "boot_partition_bytes": 134217728,
+  "dtbo_partition_bytes": 33554432
+}

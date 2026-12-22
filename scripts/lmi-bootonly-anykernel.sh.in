@@ -1,0 +1,84 @@
+### AnyKernel3 Ramdisk Mod Script
+## osm0sis @ xda-developers
+
+### AnyKernel setup
+# global properties
+properties() { '
+kernel.string=APTKernel lmi MIUI HyperOS FinaSU 19ab34b1 SUSFS 2.4.0 Inline boot-only DTB/DTBO preserved
+do.devicecheck=1
+do.modules=0
+do.systemless=1
+do.cleanup=1
+do.cleanuponabort=0
+device.name1=lmi
+supported.versions=
+supported.patchlevels=
+supported.vendorpatchlevels=
+'; } # end properties
+
+
+### AnyKernel install
+# boot shell variables
+BLOCK=/dev/block/bootdevice/by-name/boot;
+IS_SLOT_DEVICE=auto;
+RAMDISK_COMPRESSION=auto;
+PATCH_VBMETA_FLAG=auto;
+NO_BLOCK_DISPLAY=1;
+
+# import functions/variables and setup patching - see for reference (DO NOT REMOVE)
+. tools/ak3-core.sh;
+
+# Boot compatibility repair: retain this device's verified boot DTB and DTBO.
+. "$AKHOME/tools/lmi-rom-detect.sh";
+[ -n "$(getprop ro.twrp.version)" ] || abort "TWRP recovery required";
+if ! os=$(lmi_detect_rom); then
+    abort "MIUI/HyperOS not detected";
+fi;
+[ "$os" = miui ] || abort "Unsupported ROM";
+[ -f "$AKHOME/kernels/miui/Image" ] || abort "Kernel missing";
+[ ! -e "$AKHOME/dtb" ] && [ ! -e "$AKHOME/dtbo.img" ] || abort "Unexpected replacement device tree";
+
+lmi_hash() {
+    sha256sum "$1" | awk '{print $1}';
+}
+lmi_boot_hash='@BOOT_SHA256@';
+lmi_dtbo_hash='@DTBO_SHA256@';
+lmi_dtb_hash='@DTB_SHA256@';
+lmi_kernel_hash='@KERNEL_SHA256@';
+lmi_dtbo=/dev/block/bootdevice/by-name/dtbo;
+
+[ "$BLOCK" = /dev/block/bootdevice/by-name/boot ] || abort "Unexpected boot target";
+[ "$(blockdev --getsize64 "$BLOCK")" = 134217728 ] || abort "Unexpected boot size";
+[ "$(blockdev --getsize64 "$lmi_dtbo")" = 33554432 ] || abort "Unexpected dtbo size";
+[ "$(lmi_hash "$BLOCK")" = "$lmi_boot_hash" ] || abort "Boot baseline mismatch; no flash";
+[ "$(lmi_hash "$lmi_dtbo")" = "$lmi_dtbo_hash" ] || abort "DTBO baseline mismatch; no flash";
+[ "$(lmi_hash "$AKHOME/kernels/miui/Image")" = "$lmi_kernel_hash" ] || abort "Kernel hash mismatch";
+mv "$AKHOME/kernels/miui/Image" "$AKHOME/Image" || abort "Kernel staging failed";
+
+split_boot;
+[ -f "$SPLITIMG/dtb" ] || abort "Missing original boot DTB";
+[ "$(lmi_hash "$SPLITIMG/dtb")" = "$lmi_dtb_hash" ] || abort "Original DTB mismatch";
+[ -f "$SPLITIMG/ramdisk.cpio" ] || abort "Missing original ramdisk";
+lmi_ramdisk_hash=$(lmi_hash "$SPLITIMG/ramdisk.cpio");
+[ -n "$lmi_ramdisk_hash" ] || abort "Cannot hash original ramdisk";
+
+# Invoked by AK3 core after repack and before any partition write.
+lmi_verify_repack() (
+    img="$1";
+    mkdir "$AKHOME/verify_repack" || exit 1;
+    cd "$AKHOME/verify_repack" || exit 1;
+    "$BIN/magiskboot" unpack -h "$img" >&2 || exit 1;
+    [ "$(lmi_hash kernel)" = "$lmi_kernel_hash" ] || exit 1;
+    [ "$(lmi_hash dtb)" = "$lmi_dtb_hash" ] || exit 1;
+    [ "$(lmi_hash ramdisk.cpio)" = "$lmi_ramdisk_hash" ] || exit 1;
+    [ "$(lmi_hash "$lmi_dtbo")" = "$lmi_dtbo_hash" ] || exit 1;
+);
+
+ui_print "Boot-only repair: preserving existing DTB, DTBO and ramdisk";
+flash_boot;
+sync;
+lmi_new_size=$(wc -c < "$AKHOME/boot-new.img");
+[ "$lmi_new_size" -gt 0 ] || abort "Missing repacked boot";
+[ "$(head -c "$lmi_new_size" "$BLOCK" | sha256sum | awk '{print $1}')" = "$(lmi_hash "$AKHOME/boot-new.img")" ] || abort "Boot read-back mismatch";
+[ "$(lmi_hash "$lmi_dtbo")" = "$lmi_dtbo_hash" ] || abort "DTBO changed unexpectedly";
+ui_print "Boot read-back and preserved DTBO verified";
