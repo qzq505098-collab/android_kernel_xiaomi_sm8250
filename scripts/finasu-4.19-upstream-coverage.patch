@@ -1,0 +1,218 @@
+diff --git a/kernel/feature/selinux_query_419.c b/kernel/feature/selinux_query_419.c
+--- a/kernel/feature/selinux_query_419.c
++++ b/kernel/feature/selinux_query_419.c
+@@ -1,38 +1,21 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+-#include <linux/errno.h>
+ #include <linux/init.h>
+-#include <linux/mutex.h>
+-
++#include "klog.h"
+ #include "security.h"
+ #include "policy/feature.h"
+ #include "selinux_hide.h"
+ 
+-/* Reuse the manager ABI and compile-time SUSFS query dispatch. */
+ bool ksu_selinux_hide_enabled __read_mostly;
+ bool ksu_selinux_hide_running __read_mostly;
+-static DEFINE_MUTEX(selinux_query_mutex);
+ 
+ static int selinux_query_get(u64 *value)
+ {
+-    *value = READ_ONCE(ksu_selinux_hide_running);
+-    return 0;
++    return susfs_selinux_hide_get_419(value);
+ }
+ 
+ static int selinux_query_set(u64 value)
+ {
+-    bool enabled = value != 0;
+-    int ret = 0;
+-
+-    mutex_lock(&selinux_query_mutex);
+-    if (enabled && !susfs_original_policy_ready_419()) {
+-        ret = -EAGAIN;
+-        goto out;
+-    }
+-    WRITE_ONCE(ksu_selinux_hide_enabled, enabled);
+-    WRITE_ONCE(ksu_selinux_hide_running, enabled);
+-out:
+-    mutex_unlock(&selinux_query_mutex);
+-    return ret;
++    return susfs_selinux_hide_set_419(value);
+ }
+ 
+ static const struct ksu_feature_handler selinux_query_handler = {
+@@ -45,13 +28,30 @@
+ void __init ksu_selinux_hide_init(void)
+ {
+     int ret = ksu_register_feature_handler(&selinux_query_handler);
++    if (ret)
++        pr_err("failed to register legacy SELinux feature: %d\n", ret);
++}
+ 
++void ksu_selinux_hide_handle_second_stage(void)
++{
++    int ret = susfs_prepare_status_419(&selinux_state);
+     if (ret)
+-        pr_err("failed to register legacy SELinux query feature: %d\n", ret);
++        pr_warn("legacy SELinux status capture unavailable: %d\n", ret);
++}
++
++void ksu_selinux_hide_handle_post_fs_data(void)
++{
++    susfs_refresh_selinux_hide_419();
++}
++
++void ksu_selinux_hide_drop_backup_if_unused(void)
++{
++    /* Keep one snapshot for the 4.19 provider's late-enable interface. */
++    susfs_refresh_selinux_hide_419();
+ }
+ 
+ void __exit ksu_selinux_hide_exit(void)
+ {
+-    selinux_query_set(0);
++    (void)susfs_selinux_hide_set_419(0);
+     ksu_unregister_feature_handler(KSU_FEATURE_SELINUX_HIDE);
+ }
+diff --git a/kernel/feature/selinux_hide.h b/kernel/feature/selinux_hide.h
+--- a/kernel/feature/selinux_hide.h
++++ b/kernel/feature/selinux_hide.h
+@@ -11,13 +11,16 @@
+ extern bool ksu_selinux_hide_running;
+ void ksu_selinux_hide_init(void);
+ void ksu_selinux_hide_exit(void);
++void ksu_selinux_hide_drop_backup_if_unused(void);
++void ksu_selinux_hide_handle_second_stage(void);
++void ksu_selinux_hide_handle_post_fs_data(void);
+ #else
+ static inline void ksu_selinux_hide_init(void) {}
+ static inline void ksu_selinux_hide_exit(void) {}
+-#endif
+ static inline void ksu_selinux_hide_drop_backup_if_unused(void) {}
+ static inline void ksu_selinux_hide_handle_second_stage(void) {}
+ static inline void ksu_selinux_hide_handle_post_fs_data(void) {}
++#endif
+ #else
+ extern bool ksu_selinux_hide_enabled;
+ extern bool ksu_selinux_hide_running;
+diff --git a/kernel/selinux/policy_transaction_419.c b/kernel/selinux/policy_transaction_419.c
+--- a/kernel/selinux/policy_transaction_419.c
++++ b/kernel/selinux/policy_transaction_419.c
+@@ -68,8 +68,14 @@
+     mutex_lock(edit->lock);
+     if (!selinux_initialized(&selinux_state))
+         ret = -EAGAIN;
+-    else
++    else {
++#ifdef CONFIG_KSU_SUSFS
++        int status_ret = susfs_prepare_status_419(&selinux_state);
++        if (status_ret)
++            pr_warn("legacy SELinux status capture failed: %d\n", status_ret);
++#endif
+         ret = clone_policy(selinux_state.ss, edit->replacement);
++    }
+     if (ret) {
+         mutex_unlock(edit->lock);
+         kfree(edit->replacement);
+@@ -100,4 +106,7 @@
+         policydb_destroy(edit->replacement);
+     kfree(edit->replacement);
+     mutex_unlock(edit->lock);
++#ifdef CONFIG_KSU_SUSFS
++    susfs_refresh_selinux_hide_419();
++#endif
+ }
+diff --git a/kernel/infra/file_wrapper.h b/kernel/infra/file_wrapper.h
+--- a/kernel/infra/file_wrapper.h
++++ b/kernel/infra/file_wrapper.h
+@@ -5,6 +5,10 @@
+ #include <linux/fs.h>
+ 
+ int ksu_install_file_wrapper(int fd);
++#ifdef CONFIG_KSU_LEGACY_419
++struct file;
++struct file *ksu_get_real_file(struct file *file);
++#endif
+ void ksu_file_wrapper_init(void);
+ 
+ #endif // KSU_FILE_WRAPPER_H
+diff --git a/kernel/infra/file_wrapper.c b/kernel/infra/file_wrapper.c
+--- a/kernel/infra/file_wrapper.c
++++ b/kernel/infra/file_wrapper.c
+@@ -298,12 +298,62 @@
+ }
+ 
+ // https://cs.android.com/android/kernel/superproject/+/common-android-mainline:common/fs/read_write.c;l=1593-1606;drc=398da7defe218d3e51b0f3bdff75147e28125b60
++#ifdef CONFIG_KSU_LEGACY_419
++static int ksu_wrapper_release(struct inode *inode, struct file *filp);
++
++struct file *ksu_get_real_file(struct file *file)
++{
++	while (file && file->f_op && file->f_op->release == ksu_wrapper_release) {
++		struct ksu_file_wrapper *wrapper = file->private_data;
++
++		if (!wrapper || !wrapper->orig || wrapper->orig == file)
++			return NULL;
++		file = wrapper->orig;
++	}
++	return file;
++}
++
++static int ksu_wrapper_clone_file_range(struct file *src, loff_t src_pos,
++				       struct file *dst, loff_t dst_pos, u64 len)
++{
++	src = ksu_get_real_file(src);
++	dst = ksu_get_real_file(dst);
++	if (!src || !dst)
++		return -EBADF;
++	if (!src->f_op->clone_file_range)
++		return -EOPNOTSUPP;
++	return src->f_op->clone_file_range(src, src_pos, dst, dst_pos, len);
++}
++
++static int ksu_wrapper_dedupe_file_range(struct file *src, loff_t src_pos,
++					struct file *dst, loff_t dst_pos, u64 len)
++{
++	src = ksu_get_real_file(src);
++	dst = ksu_get_real_file(dst);
++	if (!src || !dst)
++		return -EBADF;
++	if (!dst->f_op->dedupe_file_range)
++		return -EOPNOTSUPP;
++	return dst->f_op->dedupe_file_range(src, src_pos, dst, dst_pos, len);
++}
++#endif
++
+ static ssize_t ksu_wrapper_copy_file_range(struct file *file_in, loff_t pos_in, struct file *file_out, loff_t pos_out,
+                                            size_t len, unsigned int flags)
+ {
++#ifdef CONFIG_KSU_LEGACY_419
++    file_in = ksu_get_real_file(file_in);
++    file_out = ksu_get_real_file(file_out);
++    if (!file_in || !file_out)
++        return -EBADF;
++    if (!file_out->f_op->copy_file_range)
++        return -EOPNOTSUPP;
++    return file_out->f_op->copy_file_range(file_in, pos_in, file_out, pos_out, len, flags);
++#else
+     struct ksu_file_wrapper *data = file_out->private_data;
+     struct file *orig = data->orig;
+     return orig->f_op->copy_file_range(file_in, pos_in, orig, pos_out, len, flags);
++#endif
+ }
+ 
+ #ifndef CONFIG_KSU_LEGACY_419
+@@ -399,7 +449,10 @@
+     p->ops.fallocate = fp->f_op->fallocate ? ksu_wrapper_fallocate : NULL;
+     p->ops.show_fdinfo = fp->f_op->show_fdinfo ? ksu_wrapper_show_fdinfo : NULL;
+     p->ops.copy_file_range = fp->f_op->copy_file_range ? ksu_wrapper_copy_file_range : NULL;
+-#ifndef CONFIG_KSU_LEGACY_419
++#ifdef CONFIG_KSU_LEGACY_419
++    p->ops.clone_file_range = fp->f_op->clone_file_range ? ksu_wrapper_clone_file_range : NULL;
++    p->ops.dedupe_file_range = fp->f_op->dedupe_file_range ? ksu_wrapper_dedupe_file_range : NULL;
++#else
+     p->ops.remap_file_range = fp->f_op->remap_file_range ? ksu_wrapper_remap_file_range : NULL;
+ #endif
+     p->ops.fadvise = fp->f_op->fadvise ? ksu_wrapper_fadvise : NULL;

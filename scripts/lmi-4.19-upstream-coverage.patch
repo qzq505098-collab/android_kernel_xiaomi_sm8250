@@ -1,0 +1,778 @@
+diff --git a/security/selinux/include/security.h b/security/selinux/include/security.h
+--- a/security/selinux/include/security.h
++++ b/security/selinux/include/security.h
+@@ -312,6 +312,19 @@
+ struct policydb;
+ bool susfs_save_original_policy_419(struct policydb *policy);
+ bool susfs_original_policy_ready_419(void);
++extern bool ksu_selinux_hide_enabled;
++extern bool ksu_selinux_hide_running;
++bool susfs_selinux_hide_active_419(void);
++bool susfs_publish_hide_running_419(bool requested);
++int susfs_prepare_status_419(struct selinux_state *state);
++int susfs_selinux_hide_set_419(u64 value);
++int susfs_selinux_hide_get_419(u64 *value);
++void susfs_refresh_selinux_hide_419(void);
++struct page *susfs_get_status_page_419(struct selinux_state *state);
++int susfs_security_context_to_sid_force(struct selinux_state *state,
++                                      const char *context, u32 len, u32 *sid);
++int susfs_security_context_to_sid_default(struct selinux_state *state,
++                  const char *context, u32 len, u32 *sid, u32 def_sid, gfp_t gfp);
+ int susfs_security_context_to_sid(struct selinux_state *state,
+ 				 const char *scontext, u32 scontext_len,
+ 				 u32 *sid, gfp_t gfp);
+diff --git a/security/selinux/ss/services.c b/security/selinux/ss/services.c
+--- a/security/selinux/ss/services.c
++++ b/security/selinux/ss/services.c
+@@ -76,6 +76,7 @@
+  * Readers hold policy_rwlock, which also serializes policy replacement.
+  */
+ static struct policydb *susfs_original_policy_419;
++static u32 susfs_original_seqno_419;
+ 
+ bool susfs_save_original_policy_419(struct policydb *policy)
+ {
+@@ -83,6 +84,7 @@
+ 	if (susfs_original_policy_419)
+ 		return false;
+ 	susfs_original_policy_419 = policy;
++	susfs_original_seqno_419 = selinux_state.ss->latest_granting;
+ 	return true;
+ }
+ 
+@@ -95,6 +97,39 @@
+ 	read_unlock(&selinux_state.ss->policy_rwlock);
+ 	return ready;
+ }
++
++bool susfs_selinux_hide_active_419(void)
++{
++	bool active;
++
++	read_lock(&selinux_state.ss->policy_rwlock);
++	active = READ_ONCE(ksu_selinux_hide_running) && susfs_original_policy_419;
++	read_unlock(&selinux_state.ss->policy_rwlock);
++	return active;
++}
++
++bool susfs_publish_hide_running_419(bool requested)
++{
++	bool ready;
++
++	read_lock(&selinux_state.ss->policy_rwlock);
++	ready = susfs_original_policy_419 != NULL;
++	WRITE_ONCE(ksu_selinux_hide_running, requested && ready);
++	read_unlock(&selinux_state.ss->policy_rwlock);
++	return !requested || ready;
++}
++
++static struct policydb *susfs_reset_policy_snapshot_419(void)
++{
++	struct policydb *old = susfs_original_policy_419;
++
++	lockdep_assert_held(&selinux_state.ss->policy_rwlock);
++	susfs_original_policy_419 = NULL;
++	susfs_original_seqno_419 = 0;
++	WRITE_ONCE(ksu_selinux_hide_running, false);
++	return old;
++}
++
+ #endif
+ 
+ /* Policy capability names */
+@@ -1626,6 +1661,8 @@
+ 
+ 	read_lock(&state->ss->policy_rwlock);
+ 	avd_init(state, avd);
++	if (susfs_original_policy_419)
++		avd->seqno = susfs_original_seqno_419;
+ 	if (!selinux_initialized(state))
+ 		goto allow;
+ 
+@@ -1744,6 +1781,21 @@
+ 	return susfs_security_context_to_sid(state, scontext, strlen(scontext),
+ 					    sid, gfp);
+ }
++
++int susfs_security_context_to_sid_force(struct selinux_state *state,
++                                      const char *context, u32 len, u32 *sid)
++{
++	return susfs_security_context_to_sid_core(state, context, len, sid,
++						 SECSID_NULL, GFP_KERNEL, 1);
++}
++
++int susfs_security_context_to_sid_default(struct selinux_state *state,
++                  const char *context, u32 len, u32 *sid, u32 def_sid, gfp_t gfp)
++{
++	return susfs_security_context_to_sid_core(state, context, len, sid,
++						 def_sid, gfp, 1);
++}
++
+ #endif
+ 
+ /**
+@@ -2423,8 +2475,7 @@
+ 	/* Install the new policydb and SID table. */
+ 	write_lock_irq(&state->ss->policy_rwlock);
+ #ifdef CONFIG_KSU_SUSFS
+-	old_query_policy = susfs_original_policy_419;
+-	susfs_original_policy_419 = NULL;
++	old_query_policy = susfs_reset_policy_snapshot_419();
+ #endif
+ 	memcpy(policydb, newpolicydb, sizeof(*policydb));
+ 	state->ss->sidtab = newsidtab;
+diff --git a/security/selinux/ss/status.c b/security/selinux/ss/status.c
+--- a/security/selinux/ss/status.c
++++ b/security/selinux/ss/status.c
+@@ -15,6 +15,12 @@
+ #include <linux/mutex.h>
+ #include "avc.h"
+ #include "services.h"
++#include <linux/lockdep.h>
++#include <linux/string.h>
++
++#ifdef CONFIG_KSU_SUSFS
++static void susfs_sync_status_view_locked_419(struct selinux_state *state);
++#endif
+ 
+ /*
+  * The selinux_status_page shall be exposed to userspace applications
+@@ -96,6 +102,9 @@
+ 		smp_wmb();
+ 		status->sequence++;
+ 	}
++#ifdef CONFIG_KSU_SUSFS
++	susfs_sync_status_view_locked_419(state);
++#endif
+ 	mutex_unlock(&state->ss->status_lock);
+ }
+ 
+@@ -123,5 +132,187 @@
+ 		smp_wmb();
+ 		status->sequence++;
+ 	}
+-	mutex_unlock(&state->ss->status_lock);
+-}
++#ifdef CONFIG_KSU_SUSFS
++	susfs_sync_status_view_locked_419(state);
++#endif
++	mutex_unlock(&state->ss->status_lock);
++}
++
++#ifdef CONFIG_KSU_SUSFS
++/* The built-in provider owns this page for the lifetime of the kernel.
++ * Open files pin it too, so old read/mmap users remain valid across toggles.
++ */
++static struct page *susfs_status_view_419;
++static struct selinux_kernel_status susfs_status_baseline_419;
++static bool susfs_status_captured_419;
++
++static void susfs_write_status_view_419(struct selinux_kernel_status *dst,
++				      const struct selinux_kernel_status *src)
++{
++	if (dst->version == src->version && dst->enforcing == src->enforcing &&
++	    dst->policyload == src->policyload && dst->deny_unknown == src->deny_unknown)
++		return;
++	WRITE_ONCE(dst->sequence, dst->sequence + 1);
++	smp_wmb();
++	dst->version = src->version;
++	dst->enforcing = src->enforcing;
++	dst->policyload = src->policyload;
++	dst->deny_unknown = src->deny_unknown;
++	smp_wmb();
++	WRITE_ONCE(dst->sequence, dst->sequence + 1);
++}
++
++static void susfs_sync_status_view_locked_419(struct selinux_state *state)
++{
++	struct selinux_kernel_status *real;
++	const struct selinux_kernel_status *selected;
++
++	lockdep_assert_held(&state->ss->status_lock);
++	if (!state->ss->status_page)
++		return;
++	real = page_address(state->ss->status_page);
++	/* Native policy/enforcing changes before the next KSU transaction
++	 * become the baseline for that policy generation.
++	 */
++	if (!susfs_original_policy_ready_419() && susfs_status_captured_419)
++		susfs_status_baseline_419 = *real;
++	if (!susfs_status_view_419)
++		return;
++	selected = susfs_selinux_hide_active_419() && susfs_status_captured_419 ?
++		&susfs_status_baseline_419 : real;
++	susfs_write_status_view_419(page_address(susfs_status_view_419), selected);
++}
++
++int susfs_prepare_status_419(struct selinux_state *state)
++{
++	struct page *real;
++	int ret = 0;
++
++	if (!selinux_initialized(state))
++		return -EAGAIN;
++	real = selinux_kernel_status_page(state);
++	if (!real)
++		return -ENOMEM;
++	mutex_lock(&state->ss->status_lock);
++	if (!susfs_status_captured_419) {
++		/* A late allocation cannot reconstruct the pre-KSU status. */
++		if (susfs_original_policy_ready_419()) {
++			ret = -EAGAIN;
++			goto out;
++		}
++		susfs_status_baseline_419 = *(struct selinux_kernel_status *)page_address(real);
++		susfs_status_captured_419 = true;
++	}
++	if (!susfs_status_view_419) {
++		susfs_status_view_419 = alloc_page(GFP_KERNEL | __GFP_ZERO);
++		if (!susfs_status_view_419) {
++			ret = -ENOMEM;
++			goto out;
++		}
++		memcpy(page_address(susfs_status_view_419), page_address(real),
++		       sizeof(struct selinux_kernel_status));
++	}
++out:
++	mutex_unlock(&state->ss->status_lock);
++	return ret;
++}
++
++static int susfs_apply_hide_locked_419(struct selinux_state *state, bool enabled)
++{
++	int ret = 0;
++
++	lockdep_assert_held(&state->ss->status_lock);
++	if (enabled) {
++		if (!susfs_status_view_419 || !susfs_status_captured_419 ||
++		    !susfs_original_policy_ready_419()) {
++			ret = -EAGAIN;
++			goto out;
++		}
++		/* Populate before publishing running, while open is excluded. */
++		susfs_write_status_view_419(page_address(susfs_status_view_419),
++					    &susfs_status_baseline_419);
++		if (!susfs_publish_hide_running_419(true)) {
++			ret = -EAGAIN;
++			susfs_sync_status_view_locked_419(state);
++			goto out;
++		}
++	} else {
++		susfs_publish_hide_running_419(false);
++		susfs_sync_status_view_locked_419(state);
++	}
++out:
++	return ret;
++}
++
++int susfs_selinux_hide_set_419(u64 value)
++{
++	struct selinux_state *state = &selinux_state;
++	int ret = 0;
++
++	if (value > 1)
++		return -EINVAL;
++	if (value) {
++		ret = susfs_prepare_status_419(state);
++		if (ret)
++			return ret;
++	}
++	mutex_lock(&state->ss->status_lock);
++	ret = susfs_apply_hide_locked_419(state, value != 0);
++	if (!ret)
++		WRITE_ONCE(ksu_selinux_hide_enabled, value != 0);
++	mutex_unlock(&state->ss->status_lock);
++	return ret;
++}
++
++int susfs_selinux_hide_get_419(u64 *value)
++{
++	struct selinux_state *state = &selinux_state;
++	bool active;
++
++	mutex_lock(&state->ss->status_lock);
++	active = susfs_selinux_hide_active_419() && susfs_status_captured_419 &&
++		 susfs_status_view_419;
++	if (!active)
++		susfs_publish_hide_running_419(false);
++	susfs_sync_status_view_locked_419(state);
++	*value = active;
++	mutex_unlock(&state->ss->status_lock);
++	return 0;
++}
++
++void susfs_refresh_selinux_hide_419(void)
++{
++	struct selinux_state *state = &selinux_state;
++
++	/* Preserve the requested setting, but report inactive while a native
++	 * reload has removed the old policy snapshot.
++	 */
++	if (READ_ONCE(ksu_selinux_hide_enabled))
++		(void)susfs_prepare_status_419(state);
++	mutex_lock(&state->ss->status_lock);
++	(void)susfs_apply_hide_locked_419(state, READ_ONCE(ksu_selinux_hide_enabled));
++	mutex_unlock(&state->ss->status_lock);
++}
++
++struct page *susfs_get_status_page_419(struct selinux_state *state)
++{
++	struct page *page;
++	bool app = current_uid().val >= 10000;
++
++	/* Always give applications the stable view, including before enable.
++	 * Existing descriptors and VMAs must follow later manager toggles.
++	 */
++	if (app && susfs_prepare_status_419(state))
++		return NULL;
++	page = selinux_kernel_status_page(state);
++	if (!page)
++		return NULL;
++	mutex_lock(&state->ss->status_lock);
++	susfs_sync_status_view_locked_419(state);
++	if (app)
++		page = susfs_status_view_419;
++	get_page(page);
++	mutex_unlock(&state->ss->status_lock);
++	return page;
++}
++#endif
+diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
+--- a/security/selinux/selinuxfs.c
++++ b/security/selinux/selinuxfs.c
+@@ -237,7 +237,13 @@
+ static int sel_open_handle_status(struct inode *inode, struct file *filp)
+ {
+ 	struct selinux_fs_info *fsi = file_inode(filp)->i_sb->s_fs_info;
+-	struct page    *status = selinux_kernel_status_page(fsi->state);
++	struct page *status;
++
++#ifdef CONFIG_KSU_SUSFS
++	status = susfs_get_status_page_419(fsi->state);
++#else
++	status = selinux_kernel_status_page(fsi->state);
++#endif
+ 
+ 	if (!status)
+ 		return -ENOMEM;
+@@ -281,8 +287,19 @@
+ 			       size, vma->vm_page_prot);
+ }
+ 
++#ifdef CONFIG_KSU_SUSFS
++static int susfs_release_status_419(struct inode *inode, struct file *file)
++{
++	put_page(file->private_data);
++	return 0;
++}
++#endif
++
+ static const struct file_operations sel_handle_status_ops = {
+ 	.open		= sel_open_handle_status,
++#ifdef CONFIG_KSU_SUSFS
++	.release	= susfs_release_status_419,
++#endif
+ 	.read		= sel_read_handle_status,
+ 	.mmap		= sel_mmap_handle_status,
+ 	.llseek		= generic_file_llseek,
+@@ -884,14 +901,14 @@
+ 
+ static ssize_t handle_sel_write_context(struct file *file, char *buf, size_t size)
+ {
+-	if (current_uid().val >= 10000 && READ_ONCE(ksu_selinux_hide_running))
++	if (current_uid().val >= 10000 && susfs_selinux_hide_active_419())
+ 		return susfs_sel_write_context(file, buf, size);
+ 	return sel_write_context(file, buf, size);
+ }
+ 
+ static ssize_t handle_sel_write_access(struct file *file, char *buf, size_t size)
+ {
+-	if (current_uid().val >= 10000 && READ_ONCE(ksu_selinux_hide_running))
++	if (current_uid().val >= 10000 && susfs_selinux_hide_active_419())
+ 		return susfs_sel_write_access(file, buf, size);
+ 	return sel_write_access(file, buf, size);
+ }
+diff --git a/security/selinux/hooks.c b/security/selinux/hooks.c
+--- a/security/selinux/hooks.c
++++ b/security/selinux/hooks.c
+@@ -3106,8 +3106,29 @@
+ 	return true;
+ }
+ 
+-static int selinux_inode_setxattr(struct dentry *dentry, const char *name,
+-				  const void *value, size_t size, int flags)
++/* Share the native permission checks and only select the context database. */
++static int ksu_context_to_sid_419(struct selinux_state *state,
++              const char *value, u32 size, u32 *sid, gfp_t gfp, bool hide)
++{
++#ifdef CONFIG_KSU_SUSFS
++	if (hide)
++		return susfs_security_context_to_sid(state, value, size, sid, gfp);
++#endif
++	return security_context_to_sid(state, value, size, sid, gfp);
++}
++
++static int ksu_context_to_sid_force_419(struct selinux_state *state,
++              const char *value, u32 size, u32 *sid, bool hide)
++{
++#ifdef CONFIG_KSU_SUSFS
++	if (hide)
++		return susfs_security_context_to_sid_force(state, value, size, sid);
++#endif
++	return security_context_to_sid_force(state, value, size, sid);
++}
++
++static int selinux_inode_setxattr_419(struct dentry *dentry, const char *name,
++				  const void *value, size_t size, int flags, bool hide)
+ {
+ 	struct inode *inode = d_backing_inode(dentry);
+ 	struct inode_security_struct *isec;
+@@ -3146,8 +3167,8 @@
+ 	if (rc)
+ 		return rc;
+ 
+-	rc = security_context_to_sid(&selinux_state, value, size, &newsid,
+-				     GFP_KERNEL);
++	rc = ksu_context_to_sid_419(&selinux_state, value, size, &newsid,
++				     GFP_KERNEL, hide);
+ 	if (rc == -EINVAL) {
+ 		if (!has_cap_mac_admin(true)) {
+ 			struct audit_buffer *ab;
+@@ -3173,8 +3194,8 @@
+ 
+ 			return rc;
+ 		}
+-		rc = security_context_to_sid_force(&selinux_state, value,
+-						   size, &newsid);
++		rc = ksu_context_to_sid_force_419(&selinux_state, value,
++						   size, &newsid, hide);
+ 	}
+ 	if (rc)
+ 		return rc;
+@@ -3198,9 +3219,26 @@
+ 			    &ad);
+ }
+ 
+-static void selinux_inode_post_setxattr(struct dentry *dentry, const char *name,
++static int selinux_inode_setxattr(struct dentry *dentry, const char *name,
++				  const void *value, size_t size, int flags)
++{
++	return selinux_inode_setxattr_419(dentry, name, value, size, flags, false);
++}
++
++#ifdef CONFIG_KSU_SUSFS
++static int handle_selinux_inode_setxattr(struct dentry *dentry, const char *name,
++				  const void *value, size_t size, int flags)
++{
++	if (current_uid().val >= 10000 &&
++	    susfs_selinux_hide_active_419())
++		return selinux_inode_setxattr_419(dentry, name, value, size, flags, true);
++	return selinux_inode_setxattr(dentry, name, value, size, flags);
++}
++#endif
++
++static void selinux_inode_post_setxattr_419(struct dentry *dentry, const char *name,
+ 					const void *value, size_t size,
+-					int flags)
++					int flags, bool hide)
+ {
+ 	struct inode *inode = d_backing_inode(dentry);
+ 	struct inode_security_struct *isec;
+@@ -3221,8 +3259,8 @@
+ 		return;
+ 	}
+ 
+-	rc = security_context_to_sid_force(&selinux_state, value, size,
+-					   &newsid);
++	rc = ksu_context_to_sid_force_419(&selinux_state, value, size,
++					   &newsid, hide);
+ 	if (rc) {
+ 		pr_err("SELinux:  unable to map context to SID"
+ 		       "for (%s, %lu), rc=%d\n",
+@@ -3239,6 +3277,23 @@
+ 
+ 	return;
+ }
++
++#ifndef CONFIG_KSU_SUSFS
++static void selinux_inode_post_setxattr(struct dentry *dentry, const char *name,
++					const void *value, size_t size,
++					int flags)
++{
++	selinux_inode_post_setxattr_419(dentry, name, value, size, flags, false);
++}
++#else
++static void handle_selinux_inode_post_setxattr(struct dentry *dentry, const char *name,
++					const void *value, size_t size,
++					int flags)
++{
++	selinux_inode_post_setxattr_419(dentry, name, value, size, flags, current_uid().val >= 10000 &&
++					susfs_selinux_hide_active_419());
++}
++#endif
+ 
+ static int selinux_inode_getxattr(struct dentry *dentry, const char *name)
+ {
+@@ -6308,7 +6363,7 @@
+ 	return error;
+ }
+ 
+-static int selinux_setprocattr(const char *name, void *value, size_t size)
++static int selinux_setprocattr_419(const char *name, void *value, size_t size, bool hide)
+ {
+ 	struct task_security_struct *tsec;
+ 	struct cred *new;
+@@ -6350,8 +6405,8 @@
+ 			str[size-1] = 0;
+ 			size--;
+ 		}
+-		error = security_context_to_sid(&selinux_state, value, size,
+-						&sid, GFP_KERNEL);
++		error = ksu_context_to_sid_419(&selinux_state, value, size,
++						&sid, GFP_KERNEL, hide);
+ 		if (error == -EINVAL && !strcmp(name, "fscreate")) {
+ 			if (!has_cap_mac_admin(true)) {
+ 				struct audit_buffer *ab;
+@@ -6372,9 +6427,9 @@
+ 
+ 				return error;
+ 			}
+-			error = security_context_to_sid_force(
++			error = ksu_context_to_sid_force_419(
+ 						      &selinux_state,
+-						      value, size, &sid);
++						      value, size, &sid, hide);
+ 		}
+ 		if (error)
+ 			return error;
+@@ -6451,6 +6506,21 @@
+ 	return error;
+ }
+ 
++static int selinux_setprocattr(const char *name, void *value, size_t size)
++{
++	return selinux_setprocattr_419(name, value, size, false);
++}
++
++#ifdef CONFIG_KSU_SUSFS
++static int handle_selinux_setprocattr(const char *name, void *value, size_t size)
++{
++	if (!strcmp(name, "current") && current_uid().val >= 10000 &&
++	    susfs_selinux_hide_active_419())
++		return selinux_setprocattr_419(name, value, size, true);
++	return selinux_setprocattr(name, value, size);
++}
++#endif
++
+ static int selinux_ismaclabel(const char *name)
+ {
+ 	return (strcmp(name, XATTR_SELINUX_SUFFIX) == 0);
+@@ -6926,8 +6996,16 @@
+ 	LSM_HOOK_INIT(inode_permission, selinux_inode_permission),
+ 	LSM_HOOK_INIT(inode_setattr, selinux_inode_setattr),
+ 	LSM_HOOK_INIT(inode_getattr, selinux_inode_getattr),
++#ifdef CONFIG_KSU_SUSFS
++	LSM_HOOK_INIT(inode_setxattr, handle_selinux_inode_setxattr),
++#else
+ 	LSM_HOOK_INIT(inode_setxattr, selinux_inode_setxattr),
++#endif
++#ifdef CONFIG_KSU_SUSFS
++	LSM_HOOK_INIT(inode_post_setxattr, handle_selinux_inode_post_setxattr),
++#else
+ 	LSM_HOOK_INIT(inode_post_setxattr, selinux_inode_post_setxattr),
++#endif
+ 	LSM_HOOK_INIT(inode_getxattr, selinux_inode_getxattr),
+ 	LSM_HOOK_INIT(inode_listxattr, selinux_inode_listxattr),
+ 	LSM_HOOK_INIT(inode_removexattr, selinux_inode_removexattr),
+@@ -6998,7 +7076,11 @@
+ 	LSM_HOOK_INIT(d_instantiate, selinux_d_instantiate),
+ 
+ 	LSM_HOOK_INIT(getprocattr, selinux_getprocattr),
++#ifdef CONFIG_KSU_SUSFS
++	LSM_HOOK_INIT(setprocattr, handle_selinux_setprocattr),
++#else
+ 	LSM_HOOK_INIT(setprocattr, selinux_setprocattr),
++#endif
+ 
+ 	LSM_HOOK_INIT(ismaclabel, selinux_ismaclabel),
+ 	LSM_HOOK_INIT(secctx_to_secid, selinux_secctx_to_secid),
+diff --git a/fs/read_write.c b/fs/read_write.c
+--- a/fs/read_write.c
++++ b/fs/read_write.c
+@@ -20,6 +20,9 @@
+ #include <linux/compat.h>
+ #include <linux/mount.h>
+ #include <linux/fs.h>
++#ifdef CONFIG_KSU_LEGACY_419
++extern struct file *ksu_get_real_file(struct file *file);
++#endif
+ #include "internal.h"
+ 
+ #include <linux/uaccess.h>
+@@ -1675,9 +1678,18 @@
+ 			    struct file *file_out, loff_t pos_out,
+ 			    size_t len, unsigned int flags)
+ {
+-	struct inode *inode_in = file_inode(file_in);
+-	struct inode *inode_out = file_inode(file_out);
++	struct inode *inode_in;
++	struct inode *inode_out;
+ 	ssize_t ret;
++#ifdef CONFIG_KSU_LEGACY_419
++	file_in = ksu_get_real_file(file_in);
++	file_out = ksu_get_real_file(file_out);
++	if (!file_in || !file_out)
++		return -EBADF;
++#endif
++	inode_in = file_inode(file_in);
++	inode_out = file_inode(file_out);
++
+ 
+ 	if (flags != 0)
+ 		return -EINVAL;
+@@ -1973,9 +1985,18 @@
+ int do_clone_file_range(struct file *file_in, loff_t pos_in,
+ 			struct file *file_out, loff_t pos_out, u64 len)
+ {
+-	struct inode *inode_in = file_inode(file_in);
+-	struct inode *inode_out = file_inode(file_out);
++	struct inode *inode_in;
++	struct inode *inode_out;
+ 	int ret;
++#ifdef CONFIG_KSU_LEGACY_419
++	file_in = ksu_get_real_file(file_in);
++	file_out = ksu_get_real_file(file_out);
++	if (!file_in || !file_out)
++		return -EBADF;
++#endif
++	inode_in = file_inode(file_in);
++	inode_out = file_inode(file_out);
++
+ 
+ 	if (S_ISDIR(inode_in->i_mode) || S_ISDIR(inode_out->i_mode))
+ 		return -EISDIR;
+@@ -2024,6 +2045,13 @@
+ 			 struct file *file_out, loff_t pos_out, u64 len)
+ {
+ 	int ret;
++#ifdef CONFIG_KSU_LEGACY_419
++	file_in = ksu_get_real_file(file_in);
++	file_out = ksu_get_real_file(file_out);
++	if (!file_in || !file_out)
++		return -EBADF;
++#endif
++
+ 
+ 	file_start_write(file_out);
+ 	ret = do_clone_file_range(file_in, pos_in, file_out, pos_out, len);
+@@ -2166,6 +2194,13 @@
+ 			      struct file *dst_file, loff_t dst_pos, u64 len)
+ {
+ 	s64 ret;
++#ifdef CONFIG_KSU_LEGACY_419
++	src_file = ksu_get_real_file(src_file);
++	dst_file = ksu_get_real_file(dst_file);
++	if (!src_file || !dst_file)
++		return -EBADF;
++#endif
++
+ 
+ 	ret = mnt_want_write_file(dst_file);
+ 	if (ret)
+@@ -2203,13 +2238,20 @@
+ int vfs_dedupe_file_range(struct file *file, struct file_dedupe_range *same)
+ {
+ 	struct file_dedupe_range_info *info;
+-	struct inode *src = file_inode(file);
++	struct inode *src;
+ 	u64 off;
+ 	u64 len;
+ 	int i;
+ 	int ret;
+ 	u16 count = same->dest_count;
+ 	int deduped;
++#ifdef CONFIG_KSU_LEGACY_419
++	file = ksu_get_real_file(file);
++	if (!file)
++		return -EBADF;
++#endif
++	src = file_inode(file);
++
+ 
+ 	if (!(file->f_mode & FMODE_READ))
+ 		return -EINVAL;
+diff --git a/kernel/kallsyms.c b/kernel/kallsyms.c
+--- a/kernel/kallsyms.c
++++ b/kernel/kallsyms.c
+@@ -26,6 +26,7 @@
+ #include <linux/compiler.h>
+ #ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+ #include <linux/susfs_def.h>
++#include <generated/ksu_susfs_symbols.h>
+ #endif // #ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+ 
+ /*
+@@ -636,6 +637,37 @@
+ {
+ }
+ 
++#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
++static bool susfs_should_hide_symbol(const char *name)
++{
++	static const char * const prefixes[] = {
++		"ksu_", "__ksu_", "susfs_", "ksud", "is_ksu_", "is_manager_",
++		"escape_to_", "setup_selinux", "track_throne", "on_post_fs_data",
++		"try_umount", "kernelsu", "__initcall__kmod_kernelsu", "apply_kernelsu",
++		"handle_sepolicy", "getenforce", "setenforce", "is_zygote",
++	};
++	unsigned int i;
++	int low = 0, high = ARRAY_SIZE(susfs_hidden_symbol_names);
++
++	for (i = 0; i < ARRAY_SIZE(prefixes); i++)
++		if (susfs_starts_with(name, prefixes[i]))
++			return true;
++	while (low < high) {
++		int middle = low + (high - low) / 2;
++		int result = strcmp(name, susfs_hidden_symbol_names[middle]);
++
++		if (!result)
++			return true;
++		if (result < 0)
++			high = middle;
++		else
++			low = middle + 1;
++	}
++	return false;
++}
++
++#endif
++
+ static int s_show(struct seq_file *m, void *p)
+ {
+ 	void *value;
+@@ -664,24 +696,7 @@
+ 			   iter->type, iter->name);
+ #else
+ 	{
+-		if (susfs_starts_with(iter->name, "ksu_") ||
+-			susfs_starts_with(iter->name, "__ksu_") ||
+-			susfs_starts_with(iter->name, "susfs_") ||
+-			susfs_starts_with(iter->name, "ksud") ||
+-			susfs_starts_with(iter->name, "is_ksu_") ||
+-			susfs_starts_with(iter->name, "is_manager_") ||
+-			susfs_starts_with(iter->name, "escape_to_") ||
+-			susfs_starts_with(iter->name, "setup_selinux") ||
+-			susfs_starts_with(iter->name, "track_throne") ||
+-			susfs_starts_with(iter->name, "on_post_fs_data") ||
+-			susfs_starts_with(iter->name, "try_umount") ||
+-			susfs_starts_with(iter->name, "kernelsu") ||
+-			susfs_starts_with(iter->name, "__initcall__kmod_kernelsu") ||
+-			susfs_starts_with(iter->name, "apply_kernelsu") ||
+-			susfs_starts_with(iter->name, "handle_sepolicy") ||
+-			susfs_starts_with(iter->name, "getenforce") ||
+-			susfs_starts_with(iter->name, "setenforce") ||
+-			susfs_starts_with(iter->name, "is_zygote"))
++		if (susfs_should_hide_symbol(iter->name))
+ 		{
+ 			return 0;
+ 		}

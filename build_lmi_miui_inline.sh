@@ -33,6 +33,10 @@ git apply --check scripts/lmi-4.19-runtime-fixes.patch
 git apply scripts/lmi-4.19-runtime-fixes.patch
 git -C FinaSU apply --check "$PWD/scripts/finasu-4.19-runtime-fixes.patch"
 git -C FinaSU apply "$PWD/scripts/finasu-4.19-runtime-fixes.patch"
+git apply --check scripts/lmi-4.19-upstream-coverage.patch
+git apply scripts/lmi-4.19-upstream-coverage.patch
+git -C FinaSU apply --check "$PWD/scripts/finasu-4.19-upstream-coverage.patch"
+git -C FinaSU apply "$PWD/scripts/finasu-4.19-upstream-coverage.patch"
 sh FinaSU/kernel/setup.sh --dir "$PWD/FinaSU"
 # These references are conditional on the panel and battery model.
 sed -i 's/^static void _sde_encoder_input_handler_unregister(/static void __maybe_unused _sde_encoder_input_handler_unregister(/' techpack/display/msm/sde/sde_encoder.c
@@ -67,16 +71,27 @@ for k in MACH_XIAOMI_LMI XIAOMI_MIUI KSU_SUSFS KSU KSU_LEGACY_419 "$hook"; do gr
 grep -Fx '# CONFIG_KSU_HOOK_TRACEPOINT is not set' out/.config
 python3 scripts/check-lmi-config.py . out/.config > dist/configuration-verification.json
 python3 scripts/test-lmi-runtime.py . | tee dist/runtime-regression-tests.txt
+python3 scripts/generate-lmi-symbol-filter.py out/include/generated/ksu_susfs_symbols.h --seed
+python3 scripts/test-lmi-upstream-coverage.py . out/include/generated/ksu_susfs_symbols.h | tee dist/upstream-coverage-regressions.txt
 build headers_install
 build security/selinux/ fs/namespace.o
 cp out/.config out/.config.shipping
-matrix_targets=(drivers/kernelsu/ drivers/input/input.o fs/exec.o fs/open.o fs/read_write.o fs/stat.o fs/susfs.o fs/namei.o fs/readdir.o fs/proc/base.o fs/proc/task_mmu.o fs/proc/fd.o fs/proc/cmdline.o fs/proc_namespace.o fs/notify/fdinfo.o fs/statfs.o fs/super.o mm/memory.o security/selinux/avc.o kernel/sys.o kernel/reboot.o kernel/seccomp.o)
+matrix_targets=(drivers/kernelsu/ drivers/input/input.o fs/exec.o fs/open.o fs/read_write.o fs/stat.o fs/susfs.o fs/namei.o fs/readdir.o fs/proc/base.o fs/proc/task_mmu.o fs/proc/fd.o fs/proc/cmdline.o fs/proc_namespace.o fs/notify/fdinfo.o fs/statfs.o fs/super.o mm/memory.o security/selinux/avc.o security/selinux/hooks.o security/selinux/selinuxfs.o security/selinux/ss/services.o security/selinux/ss/status.o kernel/kallsyms.o kernel/sys.o kernel/reboot.o kernel/seccomp.o)
 check_profile() {
   local name=$1
   shift
   cp out/.config.shipping out/.config
   scripts/config --file out/.config "$@"
   build olddefconfig
+  while (($#)); do
+    case "$1" in
+      -e) grep -Fx "CONFIG_$2=y" out/.config ;;
+      -d) grep -Fx "# CONFIG_$2 is not set" out/.config ;;
+      *) echo "Unknown profile option $1" >&2; exit 1 ;;
+    esac
+    shift 2
+  done
+  cp out/.config "dist/profile-$name.config"
   build KSU_REQUIRE_PREINIT=1 "${matrix_targets[@]}"
   echo "$name passed" | tee -a dist/conditional-build-checks.txt
 }
@@ -118,8 +133,36 @@ kernel/reboot.o ksu_handle_sys_reboot
 kernel/sys.o ksu_handle_setresuid
 HOOKS
 } | tee dist/inline-hook-verification.txt
+# Generate the final output filter from shipping provider objects. Keep the
+# internal symbol table intact for the provider's own runtime resolver.
+python3 scripts/generate-lmi-symbol-filter.py out/include/generated/ksu_susfs_symbols.h --objects out/drivers/kernelsu/kernelsu.o out/fs/susfs.o --list dist/hidden-symbols.txt | tee dist/symbol-filter-generation.json
+python3 scripts/test-lmi-upstream-coverage.py . out/include/generated/ksu_susfs_symbols.h | tee dist/upstream-coverage-regressions.txt
 # Alternate-profile objects can remain on disk; inspect the linked backend below.
 build -k KSU_REQUIRE_PREINIT=1
+{
+  for symbol in sys_call_table schedule selinux_inode_setxattr; do
+    grep -Eq " [tTrR] ${symbol}$" out/System.map
+    printf 'Internal symbol retained: %s\n' "$symbol"
+  done
+  while read -r object symbol; do
+    llvm-nm --undefined-only "out/$object" | grep -E " U ${symbol}$"
+    printf '%s -> %s\n' "$object" "$symbol"
+  done <<'COVERAGE'
+security/selinux/hooks.o susfs_security_context_to_sid
+security/selinux/hooks.o susfs_security_context_to_sid_force
+security/selinux/selinuxfs.o susfs_get_status_page_419
+security/selinux/ss/status.o susfs_publish_hide_running_419
+drivers/kernelsu/feature/selinux_query_419.o susfs_selinux_hide_get_419
+drivers/kernelsu/feature/selinux_query_419.o susfs_selinux_hide_set_419
+drivers/kernelsu/selinux/policy_transaction_419.o susfs_prepare_status_419
+drivers/kernelsu/selinux/policy_transaction_419.o susfs_refresh_selinux_hide_419
+fs/read_write.o ksu_get_real_file
+COVERAGE
+  for symbol in handle_selinux_setprocattr handle_selinux_inode_setxattr handle_selinux_inode_post_setxattr; do
+    llvm-nm --defined-only out/security/selinux/hooks.o | grep -E " [tT] ${symbol}$"
+    printf 'LSM handler compiled: %s\n' "$symbol"
+  done
+} | tee dist/upstream-coverage-references.txt
 grep -Eq " [tT] kernelsu_init$" out/System.map
 grep -Eq " [tT] susfs_init$" out/System.map
 for symbol in ksu_setup_preinit_file ksu_preinit_handle_post_execveat ksu_handle_setresuid; do
