@@ -116,14 +116,18 @@ def update_properties(contents: bytes) -> bytes:
     return contents
 
 def update_rom_detection(contents: bytes) -> bytes:
-    old = b'userflavor="$(file_getprop /system/build.prop "ro.build.flavor")";'
-    new = b"""userflavor="$(file_getprop /system/build.prop "ro.build.flavor" 2>/dev/null)";
-[ -n "$userflavor" ] || userflavor="$(file_getprop /system/system/build.prop "ro.build.flavor" 2>/dev/null)";
-[ -n "$userflavor" ] || userflavor="$(file_getprop /system_root/system/build.prop "ro.build.flavor" 2>/dev/null)";
-[ -n "$userflavor" ] || userflavor="$(getprop ro.build.flavor 2>/dev/null)";"""
-    if contents.count(old) != 1 or contents.count(b"missi*|qssi*)") != 1:
+    pattern = rb'(?ms)^userflavor=.*?^esac;\n'
+    matches = list(re.finditer(pattern, contents))
+    if len(matches) != 1 or b'missi*|qssi*)' not in matches[0][0]:
         raise ValueError("Unexpected existing ROM detection")
-    return contents.replace(old, new, 1).replace(b"missi*|qssi*)", b"missi*|qssi*|miproduct_*)", 1)
+    new = b""". "$AKHOME/tools/lmi-rom-detect.sh";
+if ! os=$(lmi_detect_rom); then
+    abort "MIUI/HyperOS could not be identified. This lmi package requires a readable MIUI/HyperOS system or matching recovery properties.";
+fi;
+os_string="MIUI / HyperOS ROM";
+"""
+    match = matches[0]
+    return contents[:match.start()] + new + contents[match.end():]
 
 
 target = Path(sys.argv[1])
@@ -134,3 +138,4 @@ updated_properties = update_rom_detection(update_properties(properties.read_byte
 installer.write_bytes(updated_installer)
 properties.write_bytes(updated_properties)
 (target / "tools/getprop.sh").write_bytes(RECOVERY_GETPROP.encode("utf-8"))
+(target / "tools/lmi-rom-detect.sh").write_bytes(Path(__file__).with_name("lmi-rom-detect.sh").read_bytes())

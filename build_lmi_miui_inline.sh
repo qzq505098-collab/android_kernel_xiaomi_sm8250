@@ -29,6 +29,10 @@ git apply scripts/lmi-4.19-susfs-feature-hooks.patch
 for p in scripts/finasu-4.19{,-port,-arm64-blocks,-susfs,-selinux-query,-seccomp-field,-seccomp-install}.patch; do
   git -C FinaSU apply "$PWD/$p"
 done
+git apply --check scripts/lmi-4.19-runtime-fixes.patch
+git apply scripts/lmi-4.19-runtime-fixes.patch
+git -C FinaSU apply --check "$PWD/scripts/finasu-4.19-runtime-fixes.patch"
+git -C FinaSU apply "$PWD/scripts/finasu-4.19-runtime-fixes.patch"
 sh FinaSU/kernel/setup.sh --dir "$PWD/FinaSU"
 # These references are conditional on the panel and battery model.
 sed -i 's/^static void _sde_encoder_input_handler_unregister(/static void __maybe_unused _sde_encoder_input_handler_unregister(/' techpack/display/msm/sde/sde_encoder.c
@@ -43,45 +47,16 @@ grep -q 'SUSFS_VERSION "v2.4.0"' include/linux/susfs.h
 grep -Fq 'obj-$(CONFIG_KSU_SUSFS) += susfs.o' fs/Makefile || printf '\nobj-$(CONFIG_KSU_SUSFS) += susfs.o\n' >> fs/Makefile
 sed -i 's/<155>/<1545>/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
 sed -i 's/<70>/<695>/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
-sed -i 's/\/\/ mi,mdss-dsi-pan-enable-smart-fps/mi,mdss-dsi-pan-enable-smart-fps/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
-sed -i 's/\/\/ mi,mdss-dsi-smart-fps-max_framerate/mi,mdss-dsi-smart-fps-max_framerate/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
-sed -i 's/\/\/ qcom,mdss-dsi-pan-enable-smart-fps/qcom,mdss-dsi-pan-enable-smart-fps/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
-sed -i 's/qcom,mdss-dsi-qsync-min-refresh-rate/\/\/qcom,mdss-dsi-qsync-min-refresh-rate/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
-sed -i 's/\/\/39 01 00 00 00 00 03 51 03 FF/39 01 00 00 00 00 03 51 03 FF/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
-sed -i 's/\/\/39 01 00 00 01 00 03 51 03 FF/39 01 00 00 01 00 03 51 03 FF/g' ${DTS_SOURCE}/dsi-panel-j11-38-08-0a-fhd-cmd.dtsi
 scripts/config --file out/.config \
             --set-str STATIC_USERMODEHELPER_PATH /system/bin/micd \
-            -e PERF_CRITICAL_RT_TASK \
-            -e SF_BINDER \
             -e OVERLAY_FS \
-            -e MIGT \
-            -e MIGT_ENERGY_MODEL \
-            -e MIHW \
-            -e PACKAGE_RUNTIME_INFO \
-            -e BINDER_OPT \
-            -e KPERFEVENTS \
-            -e PERF_HUMANTASK \
             -d LTO_CLANG \
             -e LTO_NONE \
             -d SHADOW_CALL_STACK \
             -e XIAOMI_MIUI \
-            -d MI_MEMORY_SYSFS \
             -e TASK_DELAY_ACCT \
-            -e MIUI_ZRAM_MEMORY_TRACKING \
             -e PERF_HELPER \
-            -e BOOTUP_RECLAIM \
-            -e MI_RECLAIM \
-            -e RTMM \
-            -e MILLET_CGROUP \
-            -e MILLET_SIG \
-            -e MILLET_BINDER \
-            -e MILLET_PKG \
-            -e MILLET_BINDER_GKI \
-            -e MILLET_CORE \
-            -e MILLET_HS \
-            -e BINDER_PRIO \
-            -d REKERNEL \
-            -d REKERNEL_NETWORK
+            -e BOOTUP_RECLAIM
 test -s FinaSU/kernel/extension/susfs.c
 bash FinaSU/kernel/tools/check_susfs_inline.sh .
 hook=KSU_HOOK_SUSFS_INLINE
@@ -90,7 +65,34 @@ echo "Selected backend: $hook"
 build olddefconfig
 for k in MACH_XIAOMI_LMI XIAOMI_MIUI KSU_SUSFS KSU KSU_LEGACY_419 "$hook"; do grep -x "CONFIG_$k=y" out/.config; done
 grep -Fx '# CONFIG_KSU_HOOK_TRACEPOINT is not set' out/.config
+python3 scripts/check-lmi-config.py . out/.config > dist/configuration-verification.json
+python3 scripts/test-lmi-runtime.py . | tee dist/runtime-regression-tests.txt
 build headers_install
+build security/selinux/ fs/namespace.o
+cp out/.config out/.config.shipping
+matrix_targets=(drivers/kernelsu/ drivers/input/input.o fs/exec.o fs/open.o fs/read_write.o fs/stat.o fs/susfs.o fs/namei.o fs/readdir.o fs/proc/base.o fs/proc/task_mmu.o fs/proc/fd.o fs/proc/cmdline.o fs/proc_namespace.o fs/notify/fdinfo.o fs/statfs.o fs/super.o mm/memory.o security/selinux/avc.o kernel/sys.o kernel/reboot.o kernel/seccomp.o)
+check_profile() {
+  local name=$1
+  shift
+  cp out/.config.shipping out/.config
+  scripts/config --file out/.config "$@"
+  build olddefconfig
+  build KSU_REQUIRE_PREINIT=1 "${matrix_targets[@]}"
+  echo "$name passed" | tee -a dist/conditional-build-checks.txt
+}
+check_profile Inline-log-disabled -d KSU_SUSFS_ENABLE_LOG
+check_profile Inline-features-disabled -d KSU_SUSFS_ENABLE_LOG -d KSU_SUSFS_SUS_PATH -d KSU_SUSFS_SUS_MOUNT -d KSU_SUSFS_SUS_KSTAT -d KSU_SUSFS_SPOOF_UNAME -d KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG -d KSU_SUSFS_OPEN_REDIRECT -d KSU_SUSFS_SUS_MAP -d KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+# SUSFS object is excluded when the addon is disabled.
+saved_targets=("${matrix_targets[@]}")
+filtered_targets=()
+for target in "${matrix_targets[@]}"; do [[ $target == fs/susfs.o ]] || filtered_targets+=("$target"); done
+matrix_targets=("${filtered_targets[@]}")
+check_profile Legacy-Tracepoint-without-SUSFS -d KSU_HOOK_SUSFS_INLINE -d KSU_SUSFS -e KSU_HOOK_TRACEPOINT
+matrix_targets=("${saved_targets[@]}")
+cp out/.config.shipping out/.config
+build olddefconfig
+cmp out/.config.shipping out/.config
+python3 scripts/check-lmi-config.py . out/.config > dist/configuration-verification.json
 build security/selinux/ fs/namespace.o
 build -k KSU_REQUIRE_PREINIT=1 drivers/kernelsu/ fs/susfs.o drivers/input/input.o fs/exec.o fs/open.o fs/read_write.o fs/stat.o kernel/reboot.o kernel/sys.o
 # Prove the actual compiled objects refer to every Inline entry point.
@@ -116,8 +118,7 @@ kernel/reboot.o ksu_handle_sys_reboot
 kernel/sys.o ksu_handle_setresuid
 HOOKS
 } | tee dist/inline-hook-verification.txt
-test ! -e out/drivers/kernelsu/hook/syscall_event_bridge.o
-test ! -e out/drivers/kernelsu/hook/syscall_hook_manager.o
+# Alternate-profile objects can remain on disk; inspect the linked backend below.
 build -k KSU_REQUIRE_PREINIT=1
 grep -Eq " [tT] kernelsu_init$" out/System.map
 grep -Eq " [tT] susfs_init$" out/System.map
@@ -150,7 +151,13 @@ fs/super.o susfs_is_current_ksu_domain
 kernel/sys.o susfs_spoof_uname
 FEATURES
 } | tee dist/susfs-feature-verification.txt
+for symbol in susfs_set_sus_path_uid_filter; do
+  llvm-nm --undefined-only out/drivers/kernelsu/extension/susfs.o | grep -E " U ${symbol}$"
+done
+llvm-nm --undefined-only out/drivers/kernelsu/manager/pkg_observer.o | grep -E ' U susfs_parse_sus_path_app_strings$'
+printf '%s\n' 'SUS_PATH UID dispatch and package refresh references passed' > dist/susfs-control-verification.txt
 boot=out/arch/arm64/boot
+python3 scripts/check-lmi-config.py . out/.config "$boot/Image" > dist/configuration-verification.json
 grep -aFq "$manager_hash" "$boot/Image"
 find "$boot/dts" -name '*.dtb' -print0 | sort -z | xargs -0 -r cat > "$boot/dtb"
 fetch https://github.com/AstideLabs/android_kernel_xiaomi_sm8250/releases/download/v20260821-a8adb967/APTKernel_MIUI_lmi_NoKernelSU_20260821_101027_anykernel3_a8adb967.zip ak3.zip c0d4431f658018a97c4d64b93f7f7ca6797cdb516526deb61b4fdb76f204910a
@@ -158,7 +165,7 @@ unzip -q ak3.zip -x 'kernels/*' -d ak3
 python3 scripts/fix-lmi-installer.py ak3
 mkdir -p ak3/kernels/miui
 for f in Image dtb dtbo.img; do test -s "$boot/$f"; cp "$boot/$f" ak3/kernels/miui/; done
-sed -i 's/^kernel.string=.*/kernel.string=APTKernel lmi MIUI HyperOS FinaSU 19ab34b1 SUSFS 2.4.0 Inline/' ak3/anykernel.sh
+sed -i 's/^kernel.string=.*/kernel.string=APTKernel lmi MIUI HyperOS FinaSU 19ab34b1 SUSFS 2.4.0 Inline repaired/' ak3/anykernel.sh
 grep -x 'device.name1=lmi' ak3/anykernel.sh
 zipname="APTKernel_MIUI_lmi_HyperOS_FinaSU-19ab34b1_SUSFS-2.4.0_Inline_$(git rev-parse --short HEAD)_AK3.zip"
 (cd ak3 && zip -qr9 "../dist/$zipname" .)

@@ -1,0 +1,376 @@
+diff --git a/fs/exec.c b/fs/exec.c
+--- a/fs/exec.c
++++ b/fs/exec.c
+@@ -1925,22 +1925,21 @@
+ 	bool retry_allowed = true;
+ #ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+ 	bool is_su_session = false;
+-	int preinit_fd = 0;
++	int preinit_fd = -1;
+ #endif
+ 
+ 	if (IS_ERR(filename))
+ 		return PTR_ERR(filename);
+ 
+ #ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+-	if (filename && !file && !susfs_is_current_proc_no_su()) {
+-		if (static_branch_likely(&ksu_su_compat_enabled)) {
+-			if (static_branch_unlikely(&susfs_is_sdcard_android_data_not_decrypted))
+-				is_su_session = !ksu_handle_execveat(&fd, &filename,
+-								    &argv, &envp, &flags);
+-			else
+-				is_su_session = !ksu_handle_execveat_sucompat(&fd, &filename,
+-									     &argv, &envp, &flags);
+-		}
++	if (filename && !file) {
++		/* Boot observation and adb root must survive disabling sucompat. */
++		if (static_branch_unlikely(&susfs_is_sdcard_android_data_not_decrypted))
++			is_su_session = !ksu_handle_execveat(&fd, &filename,
++							    &argv, &envp, &flags);
++		else
++			is_su_session = !ksu_handle_execveat_sucompat(&fd, &filename,
++								     &argv, &envp, &flags);
+ 		if (unlikely(current->pid == 1) && !is_su_session &&
+ 		    (fd == AT_FDCWD || !(flags & AT_EMPTY_PATH)))
+ 			preinit_fd = ksu_setup_preinit_file(&filename, &argv);
+@@ -1952,7 +1951,7 @@
+ 	if (unlikely(is_su_session))
+ 		(void)ksu_handle_post_execveat_sucompat(&fd, &filename,
+ 						      &argv, &envp, &flags, &retval);
+-	if (unlikely(preinit_fd > 0)) {
++	if (unlikely(preinit_fd >= 0)) {
+ 		if (ksu_preinit_handle_post_execveat(&fd, &filename, &argv,
+ 						     &envp, &flags, &retval,
+ 						     &preinit_fd) &&
+diff --git a/security/selinux/avc.c b/security/selinux/avc.c
+--- a/security/selinux/avc.c
++++ b/security/selinux/avc.c
+@@ -199,8 +199,10 @@
+ 		if (unlikely(tsid == susfs_ksu_sid)) {
+ 			if (rc)
+ 				audit_log_format(ab, " tsid=%d", susfs_priv_app_sid);
+-			else
++			else {
+ 				audit_log_format(ab, " tcontext=%s", "u:r:priv_app:s0:c512,c768");
++				kfree(scontext);
++			}
+ 			goto bypass_orig_flow;
+ 		}
+ 	}
+diff --git a/fs/proc/task_mmu.c b/fs/proc/task_mmu.c
+--- a/fs/proc/task_mmu.c
++++ b/fs/proc/task_mmu.c
+@@ -1358,6 +1358,33 @@
+ 	return 0;
+ }
+ 
++static bool pagemap_susfs_hidden(struct vm_area_struct *vma)
++{
++#ifdef CONFIG_KSU_SUSFS_SUS_MAP
++	return vma && vma->vm_file &&
++		SUSFS_IS_INODE_SUS_MAP(file_inode(vma->vm_file));
++#else
++	return false;
++#endif
++}
++
++#ifdef CONFIG_KSU_SUSFS_SUS_MAP
++static int pagemap_susfs_fill(unsigned long addr, unsigned long end,
++			      struct pagemapread *pm)
++{
++	pagemap_entry_t pme = make_pme(0, 0);
++	int err;
++
++	/* Keep one entry per virtual page, including when the buffer fills. */
++	for (; addr < end; addr += PAGE_SIZE) {
++		err = add_to_pagemap(addr, &pme, pm);
++		if (err)
++			return err;
++	}
++	return 0;
++}
++#endif
++
+ static int pagemap_pte_hole(unsigned long start, unsigned long end,
+ 				struct mm_walk *walk)
+ {
+@@ -1386,7 +1413,7 @@
+ 			break;
+ 
+ 		/* Addresses in the VMA. */
+-		if (vma->vm_flags & VM_SOFTDIRTY)
++		if ((vma->vm_flags & VM_SOFTDIRTY) && !pagemap_susfs_hidden(vma))
+ 			pme = make_pme(0, PM_SOFT_DIRTY);
+ 		for (; addr < min(end, vma->vm_end); addr += PAGE_SIZE) {
+ 			err = add_to_pagemap(addr, &pme, pm);
+@@ -1446,6 +1473,10 @@
+ 	pte_t *pte, *orig_pte;
+ 	int err = 0;
+ 
++#ifdef CONFIG_KSU_SUSFS_SUS_MAP
++	if (pagemap_susfs_hidden(vma))
++		return pagemap_susfs_fill(addr, end, pm);
++#endif
+ #ifdef CONFIG_TRANSPARENT_HUGEPAGE
+ 	ptl = pmd_trans_huge_lock(pmdp, vma);
+ 	if (ptl) {
+@@ -1541,6 +1572,10 @@
+ 	int err = 0;
+ 	pte_t pte;
+ 
++#ifdef CONFIG_KSU_SUSFS_SUS_MAP
++	if (pagemap_susfs_hidden(vma))
++		return pagemap_susfs_fill(addr, end, pm);
++#endif
+ 	if (vma->vm_flags & VM_SOFTDIRTY)
+ 		flags |= PM_SOFT_DIRTY;
+ 
+@@ -1613,9 +1648,6 @@
+ 	unsigned long start_vaddr;
+ 	unsigned long end_vaddr;
+ 	int ret = 0, copied = 0;
+-#ifdef CONFIG_KSU_SUSFS_SUS_MAP
+-	struct vm_area_struct *vma;
+-#endif
+ 
+ 	if (!mm || !mmget_not_zero(mm))
+ 		goto out;
+@@ -1674,15 +1706,7 @@
+ 		ret = mmap_read_lock_killable(mm);
+ 		if (ret)
+ 			goto out_free;
+-#ifdef CONFIG_KSU_SUSFS_SUS_MAP
+-		vma = find_vma(mm, start_vaddr);
+-		if (vma && vma->vm_file && SUSFS_IS_INODE_SUS_MAP(file_inode(vma->vm_file)))
+-			goto bypass_orig_flow;
+-#endif // #ifdef CONFIG_KSU_SUSFS_SUS_MAP
+ 		ret = walk_page_range(start_vaddr, end, &pagemap_walk);
+-#ifdef CONFIG_KSU_SUSFS_SUS_MAP
+-bypass_orig_flow:
+-#endif // #ifdef CONFIG_KSU_SUSFS_SUS_MAP
+ 		mmap_read_unlock(mm);
+ 		start_vaddr = end;
+ 
+diff --git a/fs/susfs.c b/fs/susfs.c
+--- a/fs/susfs.c
++++ b/fs/susfs.c
+@@ -44,8 +44,10 @@
+ #define SUSFS_LOGI_RL(fmt, ...) if (static_branch_likely(&susfs_is_log_enabled)) pr_info_ratelimited("susfs:[%u][%d][%s] " fmt, current_uid().val, current->pid, __func__, ##__VA_ARGS__)
+ #define SUSFS_LOGE_RL(fmt, ...) if (static_branch_likely(&susfs_is_log_enabled)) pr_err_ratelimited("susfs:[%u][%d][%s]" fmt, current_uid().val, current->pid, __func__, ##__VA_ARGS__)
+ #else
+-#define SUSFS_LOGI(fmt, ...) 
+-#define SUSFS_LOGE(fmt, ...) 
++#define SUSFS_LOGI(fmt, ...) do { } while (0)
++#define SUSFS_LOGE(fmt, ...) do { } while (0)
++#define SUSFS_LOGI_RL(fmt, ...) do { } while (0)
++#define SUSFS_LOGE_RL(fmt, ...) do { } while (0)
+ #endif
+ 
+ /* selinux hide */
+@@ -2264,8 +2266,12 @@
+ 	size_t copied_size = 0;
+ 
+ 	if (!info) {
+-		info->err = -ENOMEM;
+-		goto out_copy_to_user;
++		int err = -ENOMEM;
++
++		if (copy_to_user(&((struct st_susfs_enabled_features __user *)*user_info)->err,
++				 &err, sizeof(err)))
++			SUSFS_LOGE("failed to return feature allocation error\n");
++		return;
+ 	}
+ 
+ 	if (copy_from_user(info, (struct st_susfs_enabled_features __user*)*user_info, sizeof(struct st_susfs_enabled_features))) {
+@@ -2326,6 +2332,7 @@
+ 	buf_ptr = info->enabled_features + copied_size;
+ #endif // #ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
+ 
++	info->enabled_features[copied_size] = '\0';
+ 	info->err = 0;
+ out_copy_to_user:
+ 	if (copy_to_user((struct st_susfs_enabled_features __user*)*user_info, info, sizeof(struct st_susfs_enabled_features))) {
+@@ -2395,13 +2402,17 @@
+ 								struct fsnotify_mark **out);
+ 
+ static unsigned long sdcard_cleanup_scheduled;
+-static struct delayed_work sdcard_cleanup_dwork;
++static atomic_t sdcard_monitor_started = ATOMIC_INIT(0);
++static DEFINE_MUTEX(sdcard_monitor_lock);
++static void susfs_sdcard_cleanup_fn(struct work_struct *work);
++static DECLARE_DELAYED_WORK(sdcard_cleanup_dwork, susfs_sdcard_cleanup_fn);
+ 
+ static void susfs_sdcard_cleanup_fn(struct work_struct *work)
+ {
+ 	struct fsnotify_group *grp;
+ 	struct inode *inode;
+ 
++	mutex_lock(&sdcard_monitor_lock);
+ 	if (static_key_enabled(&susfs_is_sdcard_android_data_not_decrypted))
+ 		static_branch_disable(&susfs_is_sdcard_android_data_not_decrypted);
+ 	SUSFS_LOGI("/sdcard is decrypted\n");
+@@ -2410,6 +2421,7 @@
+ 	grp = xchg(&g, NULL);
+ 	if (grp)
+ 		fsnotify_destroy_group(grp);
++	g_watch.mark = NULL;
+ 
+ 	inode = xchg(&g_watch.inode, NULL);
+ 	if (inode)
+@@ -2419,6 +2431,7 @@
+ 		path_put(&g_watch.kpath);
+ 		memset(&g_watch.kpath, 0, sizeof(g_watch.kpath));
+ 	}
++	mutex_unlock(&sdcard_monitor_lock);
+ }
+ 
+ static int watch_one_dir(struct watch_dir *wd)
+@@ -2432,6 +2445,7 @@
+ 	if (!wd->inode) {
+ 		SUSFS_LOGE("wd->inode is NULL\n");
+ 		path_put(&wd->kpath);
++		memset(&wd->kpath, 0, sizeof(wd->kpath));
+ 		return -ENOENT;
+ 	}
+ 	ihold(wd->inode);
+@@ -2442,6 +2456,7 @@
+ 		iput(wd->inode);
+ 		wd->inode = NULL;
+ 		path_put(&wd->kpath);
++		memset(&wd->kpath, 0, sizeof(wd->kpath));
+ 		return ret;
+ 	}
+ 	SUSFS_LOGI("watching %s\n", wd->path);
+@@ -2469,7 +2484,12 @@
+ 	return 0;
+ }
+ 
++static void m_free(struct fsnotify_mark *m);
++
+ static const struct fsnotify_ops fsnotify_ops = {
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)
++	.free_mark = m_free,
++#endif
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)
+ 	.handle_inode_event = susfs_handle_sdcard_inode_event,
+ #else
+@@ -2514,54 +2534,84 @@
+ 		return -EINVAL;
+ 	}
+ 	*out = m;
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)
++	/* The attached mark owns a reference until group destruction. */
++	fsnotify_put_mark(m);
++#endif
+ 	return 0;
++}
++
++static void susfs_finish_sdcard_monitor(unsigned long delay)
++{
++	if (!test_and_set_bit(0, &sdcard_cleanup_scheduled))
++		queue_delayed_work(system_unbound_wq, &sdcard_cleanup_dwork, delay);
+ }
+ 
+ static int susfs_sdcard_monitor_fn(void *data)
+ {
+ 	struct cred *cred = prepare_creds();
+-	int ret = 0;
+-
+-	if (!cred) {
+-		SUSFS_LOGE("failed to prepare creds!\n");
+-		return -ENOMEM;
+-	}
+-
++	unsigned int attempt;
++	int ret = -ENOMEM;
++
++	if (!cred)
++		goto fail;
+ 	setup_selinux("u:r:ksu:s0", cred);
+ 	commit_creds(cred);
+-
+ 	if (!susfs_is_current_ksu_domain()) {
+-		SUSFS_LOGE("domain is not ksu, exiting the thread\n");
+-		return -EINVAL;
+-	}
+-
+-	SUSFS_LOGI("start monitoring path '%s' using fsnotify\n",
+-				SDCARD_ANDROID_PATH);
+-
+-	INIT_DELAYED_WORK(&sdcard_cleanup_dwork, susfs_sdcard_cleanup_fn);
+-
++		ret = -EACCES;
++		goto fail;
++	}
++
++	/* Polling also covers a directory that existed before the watch. */
++	for (attempt = 0; attempt < 60; attempt++) {
++		struct path path;
++		bool ready = false;
++
++		mutex_lock(&sdcard_monitor_lock);
++		if (!static_key_enabled(&susfs_is_sdcard_android_data_not_decrypted)) {
++			mutex_unlock(&sdcard_monitor_lock);
++			return 0;
++		}
++		if (!g) {
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 0, 0)
+-	g = fsnotify_alloc_group(&fsnotify_ops, 0);
++			g = fsnotify_alloc_group(&fsnotify_ops, 0);
+ #else
+-	g = fsnotify_alloc_group(&fsnotify_ops);
++			g = fsnotify_alloc_group(&fsnotify_ops);
+ #endif
+-	if (IS_ERR(g)) {
+-		return PTR_ERR(g);
+-	}
+-
+-	ret = watch_one_dir(&g_watch);
+-
+-	SUSFS_LOGI("ret: %d\n", ret);
+-
+-	return 0;
+-}
+-
+-void susfs_start_sdcard_monitor_fn(void) {
++			if (IS_ERR(g)) {
++				ret = PTR_ERR(g);
++				g = NULL;
++				mutex_unlock(&sdcard_monitor_lock);
++				goto fail;
++			}
++		}
++		if (!g_watch.mark)
++			ret = watch_one_dir(&g_watch);
++		if (!kern_path(SDCARD_ANDROID_PATH, LOOKUP_FOLLOW, &path)) {
++			ready = d_is_dir(path.dentry);
++			path_put(&path);
++		}
++		mutex_unlock(&sdcard_monitor_lock);
++		if (ready) {
++			susfs_finish_sdcard_monitor(5 * HZ);
++			return 0;
++		}
++		msleep(5000);
++	}
++	ret = -ETIMEDOUT;
++fail:
++	SUSFS_LOGE("sdcard monitor failed: %d; ending early-boot state\n", ret);
++	susfs_finish_sdcard_monitor(0);
++	return ret;
++}
++
++void susfs_start_sdcard_monitor_fn(void)
++{
++	if (atomic_cmpxchg(&sdcard_monitor_started, 0, 1))
++		return;
+ 	if (IS_ERR(kthread_run(susfs_sdcard_monitor_fn, NULL, "susfs_sdcard_monitor"))) {
+-		SUSFS_LOGE("failed to create thread susfs_sdcard_monitor\n");
+-		SUSFS_LOGI("/sdcard is forcibly set decrypted\n");
+-		if (static_key_enabled(&susfs_is_sdcard_android_data_not_decrypted))
+-			static_branch_disable(&susfs_is_sdcard_android_data_not_decrypted);
++		SUSFS_LOGE("failed to create sdcard monitor\n");
++		susfs_finish_sdcard_monitor(0);
+ 	}
+ }
+ 

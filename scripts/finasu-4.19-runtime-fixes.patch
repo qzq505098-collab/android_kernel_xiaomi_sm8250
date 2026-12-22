@@ -1,0 +1,223 @@
+diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration.c
+--- a/kernel/runtime/ksud_integration.c
++++ b/kernel/runtime/ksud_integration.c
+@@ -1,5 +1,6 @@
+ #include "feature/selinux_hide.h"
+ #include <linux/rcupdate.h>
++#include <linux/atomic.h>
+ #include <linux/slab.h>
+ #include <linux/mm.h>
+ #include <asm/current.h>
+@@ -73,9 +74,8 @@
+ static void stop_init_rc_hook();
+ static void stop_execve_hook();
+ 
+-#ifndef CONFIG_KSU_HOOK_SUSFS_INLINE
+-static struct work_struct stop_input_hook_work;
+-#endif
++static void do_stop_input_hook(struct work_struct *work);
++static DECLARE_WORK(stop_input_hook_work, do_stop_input_hook);
+ 
+ #define MAX_ARG_STRINGS 0x7FFFFFFF
+ 
+@@ -507,7 +507,7 @@
+ 
+ static unsigned int volumedown_pressed_count = 0;
+ static unsigned int volumeup_pressed_count = 0;
+-static bool input_hook_stopped;
++static atomic_t input_hook_stopped = ATOMIC_INIT(0);
+ 
+ static bool is_volumedown_enough(unsigned int count)
+ {
+@@ -521,7 +521,7 @@
+ 
+ int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value)
+ {
+-    if (READ_ONCE(input_hook_stopped))
++    if (atomic_read(&input_hook_stopped))
+         return 0;
+ 
+     if (*type == EV_KEY && *code == KEY_VOLUMEDOWN) {
+@@ -686,7 +686,12 @@
+ 
+ static void do_stop_input_hook(struct work_struct *work)
+ {
++#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
++    if (static_key_enabled(&ksu_is_input_hook_enabled))
++        static_branch_disable(&ksu_is_input_hook_enabled);
++#else
+     unregister_kprobe(&input_event_kp);
++#endif
+ }
+ 
+ static void stop_init_rc_hook()
+@@ -704,16 +709,10 @@
+ 
+ void ksu_stop_input_hook_runtime(void)
+ {
+-    if (READ_ONCE(input_hook_stopped)) {
+-        return;
+-    }
+-    WRITE_ONCE(input_hook_stopped, true);
+-#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+-    if (static_key_enabled(&ksu_is_input_hook_enabled))
+-        static_branch_disable(&ksu_is_input_hook_enabled);
+-#else
++    /* The input callback holds event_lock with IRQs disabled. */
++    if (atomic_xchg(&input_hook_stopped, 1))
++        return;
+     schedule_work(&stop_input_hook_work);
+-#endif
+ }
+ 
+ // ksud: module support
+@@ -728,12 +727,12 @@
+     ret = register_kprobe(&input_event_kp);
+     pr_info("ksud: input_event_kp: %d\n", ret);
+ 
+-    INIT_WORK(&stop_input_hook_work, do_stop_input_hook);
+ #endif
+ }
+ 
+ void __exit ksu_ksud_exit()
+ {
++    cancel_work_sync(&stop_input_hook_work);
+ #ifndef CONFIG_KSU_HOOK_SUSFS_INLINE
+     // TODO:
+     // this should be done before unregister vfs_read_kp
+diff --git a/kernel/preinit/preinit.c b/kernel/preinit/preinit.c
+--- a/kernel/preinit/preinit.c
++++ b/kernel/preinit/preinit.c
+@@ -105,7 +105,7 @@
+ int ksu_setup_preinit_file(struct filename **filename_ptr, struct user_arg_ptr *argv_user)
+ {
+ #ifndef CONFIG_KSU_HOOK_SUSFS_INLINE
+-    return 0;
++    return -1;
+ #else
+     const char __user *arg;
+     struct filename *next;
+@@ -115,26 +115,26 @@
+     int fd;
+ 
+     if (!READ_ONCE(ksu_preinit_file) || !filename_ptr || !*filename_ptr || IS_ERR(*filename_ptr) || !argv_user)
+-        return 0;
++        return -1;
+     if (!(*filename_ptr)->name || strcmp((*filename_ptr)->name, INIT_PATH))
+-        return 0;
++        return -1;
+ 
+     arg = ksu_get_user_arg_ptr(*argv_user, 1);
+     if (!arg || IS_ERR(arg))
+-        return 0;
++        return -1;
+     memset(arg_buf, 0, sizeof(arg_buf));
+     if (strncpy_from_user(arg_buf, arg, sizeof(arg_buf) - 1) < 0 || strcmp(arg_buf, "selinux_setup"))
+-        return 0;
++        return -1;
+ 
+     file = xchg(&ksu_preinit_file, NULL);
+     if (!file)
+-        return 0;
++        return -1;
+ 
+     fd = get_unused_fd_flags(O_CLOEXEC);
+     if (fd < 0) {
+         pr_err("preinit: get fd failed: %d\n", fd);
+         fput(file);
+-        return 0;
++        return -1;
+     }
+     fd_install(fd, file);
+ 
+@@ -143,7 +143,7 @@
+     if (IS_ERR(next)) {
+         pr_err("preinit: getname_kernel failed: %ld\n", PTR_ERR(next));
+         ksu_close_fd(fd);
+-        return 0;
++        return -1;
+     }
+ 
+     direct_orig_filename = *filename_ptr;
+@@ -179,7 +179,7 @@
+     direct_swapped_filename = NULL;
+     direct_preinit_fd = -1;
+     if (preinit_fd)
+-        *preinit_fd = 0;
++        *preinit_fd = -1;
+ 
+     return failed;
+ #endif
+diff --git a/kernel/preinit/preinit.h b/kernel/preinit/preinit.h
+--- a/kernel/preinit/preinit.h
++++ b/kernel/preinit/preinit.h
+@@ -37,9 +37,10 @@
+ {
+     return false;
+ }
++/* -1 means no filename swap; every nonnegative fd is valid. */
+ static inline int ksu_setup_preinit_file(struct filename **filename_ptr, struct user_arg_ptr *argv_user)
+ {
+-    return 0;
++    return -1;
+ }
+ static inline int ksu_preinit_handle_post_execveat(int *fd, struct filename **filename_ptr, void *argv_user,
+                                                    void *envp_user, int *flags, int *retval, int *preinit_fd)
+diff --git a/kernel/extension/susfs.c b/kernel/extension/susfs.c
+--- a/kernel/extension/susfs.c
++++ b/kernel/extension/susfs.c
+@@ -269,6 +269,11 @@
+     case CMD_SUSFS_ADD_SUS_PATH_LOOP:
+         susfs_add_sus_path_loop(arg);
+         return 0;
++#ifdef CMD_SUSFS_SET_SUS_PATH_UID_FILTER
++    case CMD_SUSFS_SET_SUS_PATH_UID_FILTER:
++        susfs_set_sus_path_uid_filter(arg);
++        return 0;
++#endif
+ #endif
+ #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+     case CMD_SUSFS_HIDE_SUS_MNTS_FOR_NON_SU_PROCS:
+diff --git a/kernel/manager/pkg_observer.c b/kernel/manager/pkg_observer.c
+--- a/kernel/manager/pkg_observer.c
++++ b/kernel/manager/pkg_observer.c
+@@ -28,17 +28,25 @@
+ 
+ static struct fsnotify_group *g;
+ 
++static void ksu_refresh_package_state(void)
++{
++    track_throne(false);
++#if defined(CONFIG_KSU_SUSFS_SUS_PATH) && defined(CMD_SUSFS_SET_SUS_PATH_UID_FILTER)
++    susfs_parse_sus_path_app_strings();
++#endif
++#if defined(CONFIG_KSU_SUSFS) && defined(CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER) &&                                      \
++    defined(CMD_SUSFS_SET_PRIORITY_UID_FILTER)
++    susfs_parse_priority_app_strings();
++#endif
++}
++
+ static void ksu_track_throne_tw_func(struct callback_head *cb)
+ {
+     kfree(cb);
+     // Runs after exit_fs() if the task is exiting; path lookups would oops
+     if (current->flags & PF_EXITING)
+         return;
+-    track_throne(false);
+-#if defined(CONFIG_KSU_SUSFS) && defined(CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER) &&                                      \
+-    defined(CMD_SUSFS_SET_PRIORITY_UID_FILTER)
+-    susfs_parse_priority_app_strings();
+-#endif
++    ksu_refresh_package_state();
+ }
+ 
+ // Never scan from the fsnotify handler: fsnotify_mark_srcu and the rename's dir
+@@ -60,7 +68,7 @@
+         }
+     }
+     pr_warn("defer track_throne failed, run it inline\n");
+-    track_throne(false);
++    ksu_refresh_package_state();
+ }
+ 
+ static int ksu_handle_package_event(u32 mask, const char *name, size_t len)
