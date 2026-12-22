@@ -38,7 +38,19 @@ diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration
          return 0;
  
      if (*type == EV_KEY && *code == KEY_VOLUMEDOWN) {
-@@ -686,7 +686,12 @@
+@@ -671,6 +671,7 @@
+     return ret;
+ }
+ 
++#ifndef CONFIG_KSU_HOOK_SUSFS_INLINE
+ static int input_handle_event_handler_pre(struct kprobe *p, struct pt_regs *regs)
+ {
+     unsigned int *type = (unsigned int *)&PT_REGS_PARM2(regs);
+@@ -683,10 +684,16 @@
+     .symbol_name = "input_event",
+     .pre_handler = input_handle_event_handler_pre,
+ };
++#endif
  
  static void do_stop_input_hook(struct work_struct *work)
  {
@@ -51,7 +63,7 @@ diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration
  }
  
  static void stop_init_rc_hook()
-@@ -704,16 +709,10 @@
+@@ -704,16 +711,10 @@
  
  void ksu_stop_input_hook_runtime(void)
  {
@@ -71,7 +83,7 @@ diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration
  }
  
  // ksud: module support
-@@ -728,12 +727,12 @@
+@@ -728,12 +729,12 @@
      ret = register_kprobe(&input_event_kp);
      pr_info("ksud: input_event_kp: %d\n", ret);
  
