@@ -64,8 +64,10 @@ int sha3_256_hmac(unsigned char *key, int key_len, unsigned char *message,
 	int i;
 	unsigned char thash[256];
 	unsigned char tmac[256];
-	unsigned char cat_input_thash[1024];
-	unsigned char cat_input_final[1024];
+	/* SHA3-256 block (136) plus maximum input (512). */
+	unsigned char cat_input_thash[136 + 512];
+	/* SHA3-256 block (136) plus digest (32). */
+	unsigned char cat_input_final[136 + 32];
 
 	int blocksize = 136;
 	int hashsize = 32;
@@ -76,11 +78,11 @@ int sha3_256_hmac(unsigned char *key, int key_len, unsigned char *message,
 	memset(ipad, 0x36, blocksize);
 
 	//  Check to see if key is larger then blocksize
-	if (key_len > blocksize)
+	if (key_len < 0 || key_len > blocksize)
 		return 0; // Not supported
 
 	// check for blocks too big
-	if (msg_len > 512)
+	if (msg_len < 0 || msg_len > 512)
 		return 0;
 
 	// Loop through bytes of ipad/opad and XOR with key
