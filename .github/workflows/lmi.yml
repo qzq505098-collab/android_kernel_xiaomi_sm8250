@@ -1,8 +1,5 @@
-name: lmi AOSP FinaSU AK3
+name: lmi AOSP FinaSU AK3 (legacy manual)
 on:
-  push:
-    paths-ignore: ['build_lmi_miui.sh', 'build_lmi_miui_inline.sh', 'scripts/lmi-4.19-finasu-inline.patch', '.github/workflows/lmi-miui.yml', 'scripts/*susfs*.patch', 'scripts/*upstream-coverage*', 'scripts/generate-lmi-symbol-filter.py', 'scripts/fix-lmi-installer.py', 'scripts/*runtime*', 'scripts/lmi-rom-detect.sh', 'scripts/check-lmi-config.py', 'docs/lmi-inline-repairs.md', '.github/workflows/lmi.yml']
-    branches: [android17-aptusitu]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,6 +11,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: 2a727acc72004a89bd7e1ab2b2dbecc2ba66d64a
       - name: Install dependencies
         run: |
           sudo apt-get update -qq
