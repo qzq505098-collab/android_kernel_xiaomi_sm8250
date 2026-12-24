@@ -20,6 +20,9 @@
 #include <linux/compat.h>
 #include <linux/mount.h>
 #include <linux/fs.h>
+#ifdef CONFIG_KSU_LEGACY_419
+extern struct file *ksu_get_real_file(struct file *file);
+#endif
 #include "internal.h"
 
 #include <linux/uaccess.h>
@@ -586,8 +589,16 @@ ssize_t ksys_read(unsigned int fd, char __user *buf, size_t count)
 	return ret;
 }
 
+#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+extern struct static_key_true ksu_is_init_rc_hook_enabled;
+extern void ksu_handle_sys_read(unsigned int fd);
+#endif
 SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
 {
+#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+	if (static_branch_unlikely(&ksu_is_init_rc_hook_enabled))
+		ksu_handle_sys_read(fd);
+#endif
 	return ksys_read(fd, buf, count);
 }
 
@@ -1667,9 +1678,18 @@ ssize_t vfs_copy_file_range(struct file *file_in, loff_t pos_in,
 			    struct file *file_out, loff_t pos_out,
 			    size_t len, unsigned int flags)
 {
-	struct inode *inode_in = file_inode(file_in);
-	struct inode *inode_out = file_inode(file_out);
+	struct inode *inode_in;
+	struct inode *inode_out;
 	ssize_t ret;
+#ifdef CONFIG_KSU_LEGACY_419
+	file_in = ksu_get_real_file(file_in);
+	file_out = ksu_get_real_file(file_out);
+	if (!file_in || !file_out)
+		return -EBADF;
+#endif
+	inode_in = file_inode(file_in);
+	inode_out = file_inode(file_out);
+
 
 	if (flags != 0)
 		return -EINVAL;
@@ -1965,9 +1985,18 @@ EXPORT_SYMBOL(vfs_clone_file_prep_inodes);
 int do_clone_file_range(struct file *file_in, loff_t pos_in,
 			struct file *file_out, loff_t pos_out, u64 len)
 {
-	struct inode *inode_in = file_inode(file_in);
-	struct inode *inode_out = file_inode(file_out);
+	struct inode *inode_in;
+	struct inode *inode_out;
 	int ret;
+#ifdef CONFIG_KSU_LEGACY_419
+	file_in = ksu_get_real_file(file_in);
+	file_out = ksu_get_real_file(file_out);
+	if (!file_in || !file_out)
+		return -EBADF;
+#endif
+	inode_in = file_inode(file_in);
+	inode_out = file_inode(file_out);
+
 
 	if (S_ISDIR(inode_in->i_mode) || S_ISDIR(inode_out->i_mode))
 		return -EISDIR;
@@ -2016,6 +2045,13 @@ int vfs_clone_file_range(struct file *file_in, loff_t pos_in,
 			 struct file *file_out, loff_t pos_out, u64 len)
 {
 	int ret;
+#ifdef CONFIG_KSU_LEGACY_419
+	file_in = ksu_get_real_file(file_in);
+	file_out = ksu_get_real_file(file_out);
+	if (!file_in || !file_out)
+		return -EBADF;
+#endif
+
 
 	file_start_write(file_out);
 	ret = do_clone_file_range(file_in, pos_in, file_out, pos_out, len);
@@ -2158,6 +2194,13 @@ int vfs_dedupe_file_range_one(struct file *src_file, loff_t src_pos,
 			      struct file *dst_file, loff_t dst_pos, u64 len)
 {
 	s64 ret;
+#ifdef CONFIG_KSU_LEGACY_419
+	src_file = ksu_get_real_file(src_file);
+	dst_file = ksu_get_real_file(dst_file);
+	if (!src_file || !dst_file)
+		return -EBADF;
+#endif
+
 
 	ret = mnt_want_write_file(dst_file);
 	if (ret)
@@ -2195,13 +2238,20 @@ EXPORT_SYMBOL(vfs_dedupe_file_range_one);
 int vfs_dedupe_file_range(struct file *file, struct file_dedupe_range *same)
 {
 	struct file_dedupe_range_info *info;
-	struct inode *src = file_inode(file);
+	struct inode *src;
 	u64 off;
 	u64 len;
 	int i;
 	int ret;
 	u16 count = same->dest_count;
 	int deduped;
+#ifdef CONFIG_KSU_LEGACY_419
+	file = ksu_get_real_file(file);
+	if (!file)
+		return -EBADF;
+#endif
+	src = file_inode(file);
+
 
 	if (!(file->f_mode & FMODE_READ))
 		return -EINVAL;

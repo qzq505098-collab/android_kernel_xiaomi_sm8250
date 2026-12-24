@@ -3106,8 +3106,29 @@ static bool has_cap_mac_admin(bool audit)
 	return true;
 }
 
-static int selinux_inode_setxattr(struct dentry *dentry, const char *name,
-				  const void *value, size_t size, int flags)
+/* Share the native permission checks and only select the context database. */
+static int ksu_context_to_sid_419(struct selinux_state *state,
+              const char *value, u32 size, u32 *sid, gfp_t gfp, bool hide)
+{
+#ifdef CONFIG_KSU_SUSFS
+	if (hide)
+		return susfs_security_context_to_sid(state, value, size, sid, gfp);
+#endif
+	return security_context_to_sid(state, value, size, sid, gfp);
+}
+
+static int ksu_context_to_sid_force_419(struct selinux_state *state,
+              const char *value, u32 size, u32 *sid, bool hide)
+{
+#ifdef CONFIG_KSU_SUSFS
+	if (hide)
+		return susfs_security_context_to_sid_force(state, value, size, sid);
+#endif
+	return security_context_to_sid_force(state, value, size, sid);
+}
+
+static int selinux_inode_setxattr_419(struct dentry *dentry, const char *name,
+				  const void *value, size_t size, int flags, bool hide)
 {
 	struct inode *inode = d_backing_inode(dentry);
 	struct inode_security_struct *isec;
@@ -3146,8 +3167,8 @@ static int selinux_inode_setxattr(struct dentry *dentry, const char *name,
 	if (rc)
 		return rc;
 
-	rc = security_context_to_sid(&selinux_state, value, size, &newsid,
-				     GFP_KERNEL);
+	rc = ksu_context_to_sid_419(&selinux_state, value, size, &newsid,
+				     GFP_KERNEL, hide);
 	if (rc == -EINVAL) {
 		if (!has_cap_mac_admin(true)) {
 			struct audit_buffer *ab;
@@ -3173,8 +3194,8 @@ static int selinux_inode_setxattr(struct dentry *dentry, const char *name,
 
 			return rc;
 		}
-		rc = security_context_to_sid_force(&selinux_state, value,
-						   size, &newsid);
+		rc = ksu_context_to_sid_force_419(&selinux_state, value,
+						   size, &newsid, hide);
 	}
 	if (rc)
 		return rc;
@@ -3198,9 +3219,26 @@ static int selinux_inode_setxattr(struct dentry *dentry, const char *name,
 			    &ad);
 }
 
-static void selinux_inode_post_setxattr(struct dentry *dentry, const char *name,
+static int selinux_inode_setxattr(struct dentry *dentry, const char *name,
+				  const void *value, size_t size, int flags)
+{
+	return selinux_inode_setxattr_419(dentry, name, value, size, flags, false);
+}
+
+#ifdef CONFIG_KSU_SUSFS
+static int handle_selinux_inode_setxattr(struct dentry *dentry, const char *name,
+				  const void *value, size_t size, int flags)
+{
+	if (current_uid().val >= 10000 &&
+	    susfs_selinux_hide_active_419())
+		return selinux_inode_setxattr_419(dentry, name, value, size, flags, true);
+	return selinux_inode_setxattr(dentry, name, value, size, flags);
+}
+#endif
+
+static void selinux_inode_post_setxattr_419(struct dentry *dentry, const char *name,
 					const void *value, size_t size,
-					int flags)
+					int flags, bool hide)
 {
 	struct inode *inode = d_backing_inode(dentry);
 	struct inode_security_struct *isec;
@@ -3221,8 +3259,8 @@ static void selinux_inode_post_setxattr(struct dentry *dentry, const char *name,
 		return;
 	}
 
-	rc = security_context_to_sid_force(&selinux_state, value, size,
-					   &newsid);
+	rc = ksu_context_to_sid_force_419(&selinux_state, value, size,
+					   &newsid, hide);
 	if (rc) {
 		pr_err("SELinux:  unable to map context to SID"
 		       "for (%s, %lu), rc=%d\n",
@@ -3239,6 +3277,23 @@ static void selinux_inode_post_setxattr(struct dentry *dentry, const char *name,
 
 	return;
 }
+
+#ifndef CONFIG_KSU_SUSFS
+static void selinux_inode_post_setxattr(struct dentry *dentry, const char *name,
+					const void *value, size_t size,
+					int flags)
+{
+	selinux_inode_post_setxattr_419(dentry, name, value, size, flags, false);
+}
+#else
+static void handle_selinux_inode_post_setxattr(struct dentry *dentry, const char *name,
+					const void *value, size_t size,
+					int flags)
+{
+	selinux_inode_post_setxattr_419(dentry, name, value, size, flags, current_uid().val >= 10000 &&
+					susfs_selinux_hide_active_419());
+}
+#endif
 
 static int selinux_inode_getxattr(struct dentry *dentry, const char *name)
 {
@@ -6308,7 +6363,7 @@ bad:
 	return error;
 }
 
-static int selinux_setprocattr(const char *name, void *value, size_t size)
+static int selinux_setprocattr_419(const char *name, void *value, size_t size, bool hide)
 {
 	struct task_security_struct *tsec;
 	struct cred *new;
@@ -6350,8 +6405,8 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
 			str[size-1] = 0;
 			size--;
 		}
-		error = security_context_to_sid(&selinux_state, value, size,
-						&sid, GFP_KERNEL);
+		error = ksu_context_to_sid_419(&selinux_state, value, size,
+						&sid, GFP_KERNEL, hide);
 		if (error == -EINVAL && !strcmp(name, "fscreate")) {
 			if (!has_cap_mac_admin(true)) {
 				struct audit_buffer *ab;
@@ -6372,9 +6427,9 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
 
 				return error;
 			}
-			error = security_context_to_sid_force(
+			error = ksu_context_to_sid_force_419(
 						      &selinux_state,
-						      value, size, &sid);
+						      value, size, &sid, hide);
 		}
 		if (error)
 			return error;
@@ -6450,6 +6505,21 @@ abort_change:
 	abort_creds(new);
 	return error;
 }
+
+static int selinux_setprocattr(const char *name, void *value, size_t size)
+{
+	return selinux_setprocattr_419(name, value, size, false);
+}
+
+#ifdef CONFIG_KSU_SUSFS
+static int handle_selinux_setprocattr(const char *name, void *value, size_t size)
+{
+	if (!strcmp(name, "current") && current_uid().val >= 10000 &&
+	    susfs_selinux_hide_active_419())
+		return selinux_setprocattr_419(name, value, size, true);
+	return selinux_setprocattr(name, value, size);
+}
+#endif
 
 static int selinux_ismaclabel(const char *name)
 {
@@ -6926,8 +6996,16 @@ static struct security_hook_list selinux_hooks[] __lsm_ro_after_init = {
 	LSM_HOOK_INIT(inode_permission, selinux_inode_permission),
 	LSM_HOOK_INIT(inode_setattr, selinux_inode_setattr),
 	LSM_HOOK_INIT(inode_getattr, selinux_inode_getattr),
+#ifdef CONFIG_KSU_SUSFS
+	LSM_HOOK_INIT(inode_setxattr, handle_selinux_inode_setxattr),
+#else
 	LSM_HOOK_INIT(inode_setxattr, selinux_inode_setxattr),
+#endif
+#ifdef CONFIG_KSU_SUSFS
+	LSM_HOOK_INIT(inode_post_setxattr, handle_selinux_inode_post_setxattr),
+#else
 	LSM_HOOK_INIT(inode_post_setxattr, selinux_inode_post_setxattr),
+#endif
 	LSM_HOOK_INIT(inode_getxattr, selinux_inode_getxattr),
 	LSM_HOOK_INIT(inode_listxattr, selinux_inode_listxattr),
 	LSM_HOOK_INIT(inode_removexattr, selinux_inode_removexattr),
@@ -6998,7 +7076,11 @@ static struct security_hook_list selinux_hooks[] __lsm_ro_after_init = {
 	LSM_HOOK_INIT(d_instantiate, selinux_d_instantiate),
 
 	LSM_HOOK_INIT(getprocattr, selinux_getprocattr),
+#ifdef CONFIG_KSU_SUSFS
+	LSM_HOOK_INIT(setprocattr, handle_selinux_setprocattr),
+#else
 	LSM_HOOK_INIT(setprocattr, selinux_setprocattr),
+#endif
 
 	LSM_HOOK_INIT(ismaclabel, selinux_ismaclabel),
 	LSM_HOOK_INIT(secctx_to_secid, selinux_secctx_to_secid),

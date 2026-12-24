@@ -2214,7 +2214,7 @@ static int fg_gen4_get_batt_profile(struct fg_dev *fg)
 	struct fg_gen4_chip *chip = container_of(fg, struct fg_gen4_chip, fg);
 	struct device_node *node = fg->dev->of_node;
 	struct device_node *batt_node, *profile_node;
-	const char *data, *fallback_type;
+	const char *data, *fallback_type __maybe_unused;
 	bool replacement_fallback = false;
 	int rc, len, avail_age_level = 0;
 

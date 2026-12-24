@@ -24,6 +24,10 @@
 #include <linux/filter.h>
 #include <linux/ftrace.h>
 #include <linux/compiler.h>
+#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+#include <linux/susfs_def.h>
+#include <generated/ksu_susfs_symbols.h>
+#endif // #ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
 
 /*
  * These will be re-linked against their real values
@@ -633,6 +637,37 @@ static void s_stop(struct seq_file *m, void *p)
 {
 }
 
+#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+static bool susfs_should_hide_symbol(const char *name)
+{
+	static const char * const prefixes[] = {
+		"ksu_", "__ksu_", "susfs_", "ksud", "is_ksu_", "is_manager_",
+		"escape_to_", "setup_selinux", "track_throne", "on_post_fs_data",
+		"try_umount", "kernelsu", "__initcall__kmod_kernelsu", "apply_kernelsu",
+		"handle_sepolicy", "getenforce", "setenforce", "is_zygote",
+	};
+	unsigned int i;
+	int low = 0, high = ARRAY_SIZE(susfs_hidden_symbol_names);
+
+	for (i = 0; i < ARRAY_SIZE(prefixes); i++)
+		if (susfs_starts_with(name, prefixes[i]))
+			return true;
+	while (low < high) {
+		int middle = low + (high - low) / 2;
+		int result = strcmp(name, susfs_hidden_symbol_names[middle]);
+
+		if (!result)
+			return true;
+		if (result < 0)
+			high = middle;
+		else
+			low = middle + 1;
+	}
+	return false;
+}
+
+#endif
+
 static int s_show(struct seq_file *m, void *p)
 {
 	void *value;
@@ -656,8 +691,19 @@ static int s_show(struct seq_file *m, void *p)
 		seq_printf(m, "%px %c %s\t[%s]\n", value,
 			   type, iter->name, iter->module_name);
 	} else
+#ifndef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
 		seq_printf(m, "%px %c %s\n", value,
 			   iter->type, iter->name);
+#else
+	{
+		if (susfs_should_hide_symbol(iter->name))
+		{
+			return 0;
+		}
+		seq_printf(m, "%px %c %s\n", value,
+			   iter->type, iter->name);
+	}
+#endif
 	return 0;
 }
 
