@@ -1,0 +1,22 @@
+{
+  "kernel_upstream": "60f0e27df4fcc10a42ad2f63fc6fe15d622e3434",
+  "finasu": {
+    "upstream": "708bf72d7864dbcb3c20ff79f09b756e5ce587eb",
+    "tag": "v2.2.0",
+    "version_code": 33457,
+    "official_apk_sha256": "1c0803f9137e9317e81002742451ed4e07523c78932f1e4739b9711160e32bf3",
+    "manager_certificate_unchanged": true,
+    "vendored_scope": "kernel and uapi only",
+    "independent_path_hide_legacy": "unsupported; existing SUSFS path backend retained"
+  },
+  "susfs": {
+    "source": "gki-android12-5.10",
+    "old": "6f9968f20f0afa11a21f40ed159262c3b3881c73",
+    "upstream": "10182e277155b9b9f3875f1578711ab87da3c991",
+    "version": "2.4.0",
+    "change": "patch Makefile hunk context and blob IDs only; no kernel implementation change",
+    "native_4_19_branch": "001e69919c6271f690fd00b17e4c721c9e599152"
+  },
+  "original_shipping_provenance_unchanged": true,
+  "device_tested": false
+}

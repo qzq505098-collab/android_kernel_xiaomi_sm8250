@@ -21,8 +21,8 @@ echo 'Building the materialized source directly; no patch application.'
 cp "$P/kernel.config" "$OUT/.config"
 mkdir -p "$OUT/include/generated"
 cp "$P/ksu_susfs_symbols.h" "$OUT/include/generated/ksu_susfs_symbols.h"
-# Exact version/build inputs from the original pinned upstream checkout.
-opts=(-j"${JOBS:-$(nproc)}" O="$OUT" ARCH=arm64 SUBARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache clang" HOSTCC="ccache clang" CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=3448 KSU_VERSION_TAG=2.1.1 KSU_VERSION_SHA=19ab34b1 KSU_VERSION_BRANCH=HEAD)
+# Pinned official FinaSU v2.2.0 inputs; original 4.19 configuration preserved.
+opts=(-j"${JOBS:-$(nproc)}" O="$OUT" ARCH=arm64 SUBARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache clang" HOSTCC="ccache clang" CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=3457 KSU_VERSION_TAG=2.2.0 KSU_VERSION_SHA=708bf72d KSU_VERSION_BRANCH=HEAD)
 opts+=(KSU_EXPECTED_SIZE2=0x02cc KSU_EXPECTED_HASH2=2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458 KSU_SECOND_SIGNATURE_RELEASE=1)
 make "${opts[@]}" olddefconfig
 cmp "$P/kernel.config" "$OUT/.config"
@@ -39,7 +39,7 @@ curl -fLsS --retry 4 "$url" -o "$template"
 echo "a88e3eb4f35132c5b8c9375a6f04d237b812ce78592b6d1f1b8a536cb077d121  $template" | sha256sum -c -
 commit=$(git rev-parse HEAD)
 zipname="APTKernel_HyperOS4.0.2.0_lmi_${commit:0:8}_CI_UNVERIFIED_AK3.zip"
-python3 scripts/lmi-ci-repack.py "$template" "$boot/Image" "$OUT/lmi-board.dtb" "$boot/dtbo.img" "$OUT/.config" "$DIST/$zipname" "$commit"
+python3 scripts/lmi-ci-repack.py "$template" "$boot/Image" "$OUT/lmi-board.dtb" "$boot/dtbo.img" "$OUT/.config" "$DIST/$zipname" "$commit" --upstream-kernel 60f0e27df4fcc10a42ad2f63fc6fe15d622e3434 --finasu-commit 708bf72d7864dbcb3c20ff79f09b756e5ce587eb --susfs-commit 10182e277155b9b9f3875f1578711ab87da3c991
 cp "$OUT/.config" "$DIST/kernel.config"
 cp "$OUT/include/config/kernel.release" "$DIST/kernel.release"
 (cd "$DIST" && sha256sum "$zipname" kernel.config > SHA256SUMS)

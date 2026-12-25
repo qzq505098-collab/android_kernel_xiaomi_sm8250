@@ -11,8 +11,12 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     for name in ('template','image','dtb','dtbo','config','output'): p.add_argument(name,type=Path)
     p.add_argument('source_commit')
+    p.add_argument('--upstream-kernel', required=True)
+    p.add_argument('--finasu-commit', required=True)
+    p.add_argument('--susfs-commit', required=True)
     a=p.parse_args()
-    if not re.fullmatch(r'[0-9a-f]{40}',a.source_commit): raise SystemExit('Invalid source commit')
+    for commit in (a.source_commit, a.upstream_kernel, a.finasu_commit, a.susfs_commit):
+        if not re.fullmatch(r'[0-9a-f]{40}',commit): raise SystemExit('Invalid source commit')
     if a.output.exists(): raise SystemExit('Refusing to overwrite output')
     if sha(a.template.read_bytes())!=TEMPLATE_SHA: raise SystemExit('Unverified original template')
     image=a.image.read_bytes()
@@ -32,7 +36,7 @@ def main():
         if script.count(old)!=1: raise SystemExit('Unexpected installer kernel hash')
         script=script.replace(old,sha(image).encode(),1)
         script=script.replace(b'touch-FOD and board compatibility fix',b'touch-FOD and board compatibility fix (CI unverified)',1)
-        m.update(source_commit=a.source_commit,kernel_sha256=sha(image),device_tested=False,diagnostic_only=True,ci_unverified=True,template_zip_sha256=TEMPLATE_SHA)
+        m.update(source_commit=a.source_commit,upstream_kernel=a.upstream_kernel,finasu_commit=a.finasu_commit,susfs_commit=a.susfs_commit,kernel_sha256=sha(image),device_tested=False,diagnostic_only=True,ci_unverified=True,template_zip_sha256=TEMPLATE_SHA,independent_path_hide_legacy=False)
         replacement={'kernels/miui/Image':image,'lmi-build.json':(json.dumps(m,indent=2)+'\n').encode(),'anykernel.sh':script}
         a.output.parent.mkdir(parents=True,exist_ok=True)
         with ZipFile(a.output,'x') as zout:
