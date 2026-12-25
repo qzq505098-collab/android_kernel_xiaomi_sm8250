@@ -55,12 +55,13 @@ enum {
 	HW_PLATFORM_RCM	= 21,
 	HW_PLATFORM_STP = 23,
 	HW_PLATFORM_SBC = 24,
-
-	HW_PLATFORM_J1  = 36,
+	HW_PLATFORM_HDK = 31,
+	HW_PLATFORM_IDP = 34,
+	HW_PLATFORM_J1 = 36,
 	HW_PLATFORM_J11 = 37,
 	HW_PLATFORM_J1S = 41,
 	HW_PLATFORM_J3S = 42,
-	HW_PLATFORM_J2  = 43,
+	HW_PLATFORM_J2 = 43,
 	HW_PLATFORM_K11A = 44,
 	HW_PLATFORM_J2S = 45,
 	HW_PLATFORM_K81 = 46,
@@ -69,8 +70,6 @@ enum {
 	HW_PLATFORM_L11R = 50,
 	HW_PLATFORM_L81A = 51,
 	HW_PLATFORM_M82 = 52,
-	HW_PLATFORM_HDK = 31,
-	HW_PLATFORM_IDP = 34,
 	HW_PLATFORM_INVALID
 };
 
@@ -91,6 +90,8 @@ const char *hw_platform[] = {
 	[HW_PLATFORM_DTV] = "DTV",
 	[HW_PLATFORM_STP] = "STP",
 	[HW_PLATFORM_SBC] = "SBC",
+	[HW_PLATFORM_HDK] = "HDK",
+	[HW_PLATFORM_IDP] = "IDP",
 	[HW_PLATFORM_J2] = "UMI",
 	[HW_PLATFORM_J1] = "CMI",
 	[HW_PLATFORM_J11] = "LMI",
@@ -103,9 +104,7 @@ const char *hw_platform[] = {
 	[HW_PLATFORM_L3A] = "PSYCHE",
 	[HW_PLATFORM_L11R] = "MUNCH",
 	[HW_PLATFORM_L81A] = "DAGU",
-    [HW_PLATFORM_M82] = "PIPA",
-	[HW_PLATFORM_HDK] = "HDK",
-	[HW_PLATFORM_IDP] = "IDP"
+	[HW_PLATFORM_M82] = "PIPA",
 };
 
 enum {
@@ -390,7 +389,7 @@ static struct msm_soc_info cpu_of_id[] = {
 	[365] = {MSM_CPU_SDMMAGPIE, "SDMMAGPIE"},
 
 	/* kona ID */
-	[356] = {MSM_CPU_KONA, "KONA"},
+	[356] = {MSM_CPU_KONA, "SM8250"},
 	[455] = {MSM_CPU_KONA, "KONA"},
 	[496] = {MSM_CPU_KONA, "KONA"},
 
@@ -533,55 +532,6 @@ err_path:
 	return "UNKNOWN SOC TYPE";
 }
 
-const char * __init arch_read_machine_name(void)
-{
-	static char msm_machine_name[256] = "Qualcomm Technologies, Inc. ";
-	static bool string_generated;
-	u32 len = 0;
-	const char *name;
-
-	if (string_generated)
-		return msm_machine_name;
-
-	len = strlen(msm_machine_name);
-	name = of_get_flat_dt_prop(of_get_flat_dt_root(),
-				"qcom,msm-name", NULL);
-	if (name)
-		len += snprintf(msm_machine_name + len,
-					sizeof(msm_machine_name) - len,
-					"%s", name);
-	else
-		goto no_prop_path;
-
-	name = of_get_flat_dt_prop(of_get_flat_dt_root(),
-				"qcom,pmic-name", NULL);
-	if (name) {
-		len += snprintf(msm_machine_name + len,
-					sizeof(msm_machine_name) - len,
-					"%s", " ");
-		len += snprintf(msm_machine_name + len,
-					sizeof(msm_machine_name) - len,
-					"%s", name);
-	} else
-		goto no_prop_path;
-
-	name = of_flat_dt_get_machine_name();
-	if (name) {
-		len += snprintf(msm_machine_name + len,
-					sizeof(msm_machine_name) - len,
-					"%s", " ");
-		len += snprintf(msm_machine_name + len,
-					sizeof(msm_machine_name) - len,
-					"%s", name);
-	} else
-		goto no_prop_path;
-
-	string_generated = true;
-	return msm_machine_name;
-no_prop_path:
-	return of_flat_dt_get_machine_name();
-}
-
 uint32_t socinfo_get_raw_id(void)
 {
 	return socinfo ?
@@ -590,7 +540,7 @@ uint32_t socinfo_get_raw_id(void)
 		: 0;
 }
 
-uint32_t socinfo_get_raw_version(void)
+static uint32_t socinfo_get_raw_version(void)
 {
 	return socinfo ?
 		(socinfo_format >= SOCINFO_VERSION(0, 2) ?
@@ -802,7 +752,7 @@ char *socinfo_get_partinfo_details(unsigned int part_id)
 }
 EXPORT_SYMBOL(socinfo_get_partinfo_details);
 
-void socinfo_enumerate_partinfo_details(void)
+static void socinfo_enumerate_partinfo_details(void)
 {
 	unsigned int partinfo_array_offset;
 	unsigned int nnum_partname_mapping;
@@ -2073,12 +2023,33 @@ static void socinfo_select_format(void)
 	}
 }
 
+const char *product_name_get(void)
+{
+	char *product_name = NULL;
+	size_t size;
+	uint32_t hw_type;
+
+	hw_type = socinfo_get_platform_type();
+
+	product_name = qcom_smem_get(QCOM_SMEM_HOST_ANY,
+				     SMEM_ID_VENDOR1, &size);
+	if (IS_ERR_OR_NULL(product_name) || !size ||
+	    !memchr(product_name, '\0', size)) {
+		pr_warn("Can't find SMEM_ID_VENDOR1; falling back on dummy values.\n");
+		if (hw_type < ARRAY_SIZE(hw_platform) && hw_platform[hw_type])
+			return hw_platform[hw_type];
+		return "Unknown";
+	}
+
+	return product_name;
+}
+EXPORT_SYMBOL(product_name_get);
+
 uint32_t get_hw_country_version(void)
 {
 	uint32_t version = socinfo_get_platform_version();
 
-	return (version &
-		HW_COUNTRY_VERSION_MASK) >> HW_COUNTRY_VERSION_SHIFT;
+	return (version & HW_COUNTRY_VERSION_MASK) >> HW_COUNTRY_VERSION_SHIFT;
 }
 EXPORT_SYMBOL(get_hw_country_version);
 
@@ -2086,34 +2057,36 @@ uint32_t get_hw_version_platform(void)
 {
 	uint32_t hw_type = socinfo_get_platform_type();
 
-	if (hw_type == HW_PLATFORM_J2)
+	switch (hw_type) {
+	case HW_PLATFORM_J2:
 		return HARDWARE_PLATFORM_UMI;
-	if (hw_type == HW_PLATFORM_J1)
+	case HW_PLATFORM_J1:
 		return HARDWARE_PLATFORM_CMI;
-	if (hw_type == HW_PLATFORM_J11)
+	case HW_PLATFORM_J11:
 		return HARDWARE_PLATFORM_LMI;
-	if (hw_type == HW_PLATFORM_J1S)
+	case HW_PLATFORM_J1S:
 		return HARDWARE_PLATFORM_CAS;
-	if (hw_type == HW_PLATFORM_J3S)
+	case HW_PLATFORM_J3S:
 		return HARDWARE_PLATFORM_APOLLO;
-	if (hw_type == HW_PLATFORM_K11A)
+	case HW_PLATFORM_K11A:
 		return HARDWARE_PLATFORM_ALIOTH;
-	if (hw_type == HW_PLATFORM_K81)
-		return HARDWARE_PLATFORM_ENUMA;
-	if (hw_type == HW_PLATFORM_K81A)
-		return HARDWARE_PLATFORM_ELISH;
-	if (hw_type == HW_PLATFORM_J2S)
+	case HW_PLATFORM_J2S:
 		return HARDWARE_PLATFORM_THYME;
-	if (hw_type == HW_PLATFORM_L3A)
+	case HW_PLATFORM_K81:
+		return HARDWARE_PLATFORM_ENUMA;
+	case HW_PLATFORM_K81A:
+		return HARDWARE_PLATFORM_ELISH;
+	case HW_PLATFORM_L3A:
 		return HARDWARE_PLATFORM_PSYCHE;
-	if (hw_type == HW_PLATFORM_L11R)
+	case HW_PLATFORM_L11R:
 		return HARDWARE_PLATFORM_MUNCH;
-	if (hw_type == HW_PLATFORM_L81A)
+	case HW_PLATFORM_L81A:
 		return HARDWARE_PLATFORM_DAGU;
-	if (hw_type == HW_PLATFORM_M82)
+	case HW_PLATFORM_M82:
 		return HARDWARE_PLATFORM_PIPA;
-	else
+	default:
 		return HARDWARE_PLATFORM_UNKNOWN;
+	}
 }
 EXPORT_SYMBOL(get_hw_version_platform);
 

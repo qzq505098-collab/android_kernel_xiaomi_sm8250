@@ -942,7 +942,7 @@ int wait_for_shutdown_ack(struct subsys_desc *desc)
 }
 EXPORT_SYMBOL(wait_for_shutdown_ack);
 
-void *__subsystem_get(const char *name, const char *fw_name)
+static void *__subsystem_get(const char *name, const char *fw_name)
 {
 	struct subsys_device *subsys;
 	struct subsys_device *subsys_d;
@@ -1245,19 +1245,8 @@ int subsystem_restart_dev(struct subsys_device *dev)
 		return 0;
 	}
 
-	switch (dev->restart_level) {
+	__subsystem_restart_dev(dev);
 
-	case RESET_SUBSYS_COUPLED:
-		__subsystem_restart_dev(dev);
-		break;
-	case RESET_SOC:
-		__pm_stay_awake(dev->ssr_wlock);
-		schedule_work(&dev->device_restart_work);
-		return 0;
-	default:
-		panic("subsys-restart: Unknown restart level!\n");
-		break;
-	}
 	module_put(dev->owner);
 	put_device(&dev->dev);
 
@@ -1330,7 +1319,7 @@ EXPORT_SYMBOL(subsys_get_crash_status);
 
 static struct subsys_device *desc_to_subsys(struct device *d)
 {
-	struct subsys_device *device, *subsys_dev = 0;
+	struct subsys_device *device, *subsys_dev = NULL;
 
 	mutex_lock(&subsys_list_lock);
 	list_for_each_entry(device, &subsys_list, list)
@@ -1368,7 +1357,7 @@ void notify_before_auth_and_reset(struct device *device)
 
 static int subsys_device_open(struct inode *inode, struct file *file)
 {
-	struct subsys_device *device, *subsys_dev = 0;
+	struct subsys_device *device, *subsys_dev = NULL;
 	void *retval;
 
 	mutex_lock(&subsys_list_lock);
@@ -1390,7 +1379,7 @@ static int subsys_device_open(struct inode *inode, struct file *file)
 
 static int subsys_device_close(struct inode *inode, struct file *file)
 {
-	struct subsys_device *device, *subsys_dev = 0;
+	struct subsys_device *device, *subsys_dev = NULL;
 
 	mutex_lock(&subsys_list_lock);
 	list_for_each_entry(device, &subsys_list, list)
