@@ -1,0 +1,36 @@
+{
+  "upstream": "b044a4626e2877296747018138ed328c0006a7fa",
+  "tag": "v2.2.3",
+  "version_code": 33475,
+  "official_apk_sha256": "8bc2cf2505a3f74cc3ae2b2c13b5c24ac88ef39070858888149109c790e8741c",
+  "prior_verified_kernel": "874a70cf68339d31c8034608734ac5e24b5aeb56",
+  "files": {
+    "kernel/feature/path_hide.c": {
+      "upstream_sha256": "97042968b6e05df1dcec4d77dd266b2f57a8d36157b16654d7a40cf03be15b14",
+      "local_sha256": "730c824829629d45261668e3015f936e4fc96d0fd9b051b3e12af6d573c89f0c"
+    },
+    "kernel/feature/selinux_hide.c": {
+      "upstream_sha256": "7f128cd2ab0dd6af0a7e902012bd07b3833c79dfe74fa2718955f4e77b10ff2d",
+      "local_sha256": "7f128cd2ab0dd6af0a7e902012bd07b3833c79dfe74fa2718955f4e77b10ff2d"
+    },
+    "kernel/selinux/rules.c": {
+      "upstream_sha256": "5fb7732a0e7a3c694125e785369c6f42cb1a6702b9a7849ceca9e316c2fa3e37",
+      "local_sha256": "acc3afcf26591a1a0222d44238c3b16f5249f7ef675a9adeafa9a63506acbf25"
+    },
+    "kernel/selinux/sepolicy.c": {
+      "upstream_sha256": "c1f734e5cdcce7c29a5b7d259db4175ae51824ea392a95eee73c62ae0bc206e0",
+      "local_sha256": "c1f734e5cdcce7c29a5b7d259db4175ae51824ea392a95eee73c62ae0bc206e0"
+    }
+  },
+  "legacy_path_backend": "unsupported; existing legacy and SUSFS exclusion retained",
+  "legacy_rules_transaction": "unchanged; upstream nonlegacy correction applied",
+  "susfs_reference": "10182e277155b9b9f3875f1578711ab87da3c991",
+  "native_4_19_susfs": "001e69919c6271f690fd00b17e4c721c9e599152",
+  "device_tested": false,
+  "manager_certificate_sha256": "2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458",
+  "manager_signature_verified": true,
+  "susfs_latest_reference_checked": "276b2328194da6700bf4df0475d9a6ea76032934",
+  "susfs_native_4_19_unchanged": true,
+  "susfs_source_changed": false,
+  "susfs_reference_reason": "5.10 updated a status-page implementation absent from this legacy tree plus KernelSU-specific integration; native 4.19 unchanged; preserve actual applied SUSFS provenance"
+}

@@ -14,9 +14,13 @@ def main():
     p.add_argument('--upstream-kernel', required=True)
     p.add_argument('--finasu-commit', required=True)
     p.add_argument('--susfs-commit', required=True)
+    p.add_argument('--baseline-boot-sha')
+    p.add_argument('--baseline-dtbo-sha')
     a=p.parse_args()
     for commit in (a.source_commit, a.upstream_kernel, a.finasu_commit, a.susfs_commit):
         if not re.fullmatch(r'[0-9a-f]{40}',commit): raise SystemExit('Invalid source commit')
+    if bool(a.baseline_boot_sha) != bool(a.baseline_dtbo_sha): raise SystemExit('Both baseline hashes required together')
+    if a.baseline_boot_sha and not all(re.fullmatch(r'[0-9a-f]{64}', h) for h in (a.baseline_boot_sha, a.baseline_dtbo_sha)): raise SystemExit('Invalid exact baseline hash')
     if a.output.exists(): raise SystemExit('Refusing to overwrite output')
     if sha(a.template.read_bytes())!=TEMPLATE_SHA: raise SystemExit('Unverified original template')
     image=a.image.read_bytes()
@@ -35,6 +39,13 @@ def main():
         script=zin.read('anykernel.sh');old=m['kernel_sha256'].encode()
         if script.count(old)!=1: raise SystemExit('Unexpected installer kernel hash')
         script=script.replace(old,sha(image).encode(),1)
+        if a.baseline_boot_sha:
+            if a.baseline_dtbo_sha != m['dtbo_padded_partition_sha256']: raise SystemExit('New baseline DTBO not verified target')
+            ob=m['required_boot_sha256'].encode(); od=m['required_dtbo_baseline_sha256'].encode()
+            if script.count(ob)!=1 or script.count(od)!=1: raise SystemExit('Unexpected exact installer baseline')
+            script=script.replace(ob,a.baseline_boot_sha.encode(),1).replace(od,a.baseline_dtbo_sha.encode(),1)
+            m.update(required_boot_sha256=a.baseline_boot_sha,required_dtbo_baseline_sha256=a.baseline_dtbo_sha)
+        script=re.sub(rb'FinaSU [0-9a-f]{8}',b'FinaSU '+a.finasu_commit[:8].encode(),script,count=1)
         script=script.replace(b'touch-FOD and board compatibility fix',b'touch-FOD and board compatibility fix (CI unverified)',1)
         m.update(source_commit=a.source_commit,upstream_kernel=a.upstream_kernel,finasu_commit=a.finasu_commit,susfs_commit=a.susfs_commit,kernel_sha256=sha(image),device_tested=False,diagnostic_only=True,ci_unverified=True,template_zip_sha256=TEMPLATE_SHA,independent_path_hide_legacy=False)
         replacement={'kernels/miui/Image':image,'lmi-build.json':(json.dumps(m,indent=2)+'\n').encode(),'anykernel.sh':script}
