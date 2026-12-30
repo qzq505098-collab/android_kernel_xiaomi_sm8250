@@ -1,0 +1,24 @@
+{
+  "device_tested": false,
+  "ramoops": "Retain CONFIG_MACH_XIAOMI_LMI guard while adopting upstream zero-size check and formatting",
+  "date": "2026-12-30",
+  "upstream_commits": [
+    "57b4559c3e50ebaf9fc351de862d0315d6968a5b",
+    "b4c55806a1ac8100a1f27ae3699522ab2baf18e7",
+    "13d2e23db816a3276c68e0fd85b8b74fbedef538"
+  ],
+  "kernel_upstream": "13d2e23db816a3276c68e0fd85b8b74fbedef538",
+  "previous_kernel_upstream": "60f0e27df4fcc10a42ad2f63fc6fe15d622e3434",
+  "finasu": {
+    "reason": "New legacy SELinux and path implementation changes require separate compatibility review; kept tested source for this kernel update",
+    "current": "708bf72d7864dbcb3c20ff79f09b756e5ce587eb",
+    "latest_checked": "v2.2.3",
+    "current_tag": "v2.2.0"
+  },
+  "susfs": {
+    "reason": "Native 4.19 branch unchanged; 5.10 KernelSU patches not imported into legacy source without validation",
+    "current": "10182e277155b9b9f3875f1578711ab87da3c991",
+    "native_4_19": "001e69919c6271f690fd00b17e4c721c9e599152",
+    "latest_reference": "276b2328194da6700bf4df0475d9a6ea76032934"
+  }
+}

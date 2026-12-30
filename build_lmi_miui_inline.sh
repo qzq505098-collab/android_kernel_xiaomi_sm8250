@@ -39,7 +39,7 @@ curl -fLsS --retry 4 "$url" -o "$template"
 echo "a88e3eb4f35132c5b8c9375a6f04d237b812ce78592b6d1f1b8a536cb077d121  $template" | sha256sum -c -
 commit=$(git rev-parse HEAD)
 zipname="APTKernel_HyperOS4.0.2.0_lmi_${commit:0:8}_CI_UNVERIFIED_AK3.zip"
-python3 scripts/lmi-ci-repack.py "$template" "$boot/Image" "$OUT/lmi-board.dtb" "$boot/dtbo.img" "$OUT/.config" "$DIST/$zipname" "$commit" --upstream-kernel 60f0e27df4fcc10a42ad2f63fc6fe15d622e3434 --finasu-commit 708bf72d7864dbcb3c20ff79f09b756e5ce587eb --susfs-commit 10182e277155b9b9f3875f1578711ab87da3c991
+python3 scripts/lmi-ci-repack.py "$template" "$boot/Image" "$OUT/lmi-board.dtb" "$boot/dtbo.img" "$OUT/.config" "$DIST/$zipname" "$commit" --upstream-kernel 13d2e23db816a3276c68e0fd85b8b74fbedef538 --finasu-commit 708bf72d7864dbcb3c20ff79f09b756e5ce587eb --susfs-commit 10182e277155b9b9f3875f1578711ab87da3c991
 cp "$OUT/.config" "$DIST/kernel.config"
 cp "$OUT/include/config/kernel.release" "$DIST/kernel.release"
 (cd "$DIST" && sha256sum "$zipname" kernel.config > SHA256SUMS)
